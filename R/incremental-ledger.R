@@ -217,8 +217,12 @@
 #' @export
 etl_incremental_checkpoint <- function(con) {
   .inc_conn(con)
+  .inc_checkpoint_impl(con)
+}
+.inc_checkpoint_impl <- function(con,owned_guard=NULL) {
   .safe(DBI::dbBegin(con),"incremental","Could not begin checkpoint read; use a connection with no active transaction.")
   on.exit(try(DBI::dbRollback(con),silent=TRUE),add=TRUE)
+  if (!is.null(owned_guard)) owned_guard(con)
   r <- .safe(.inc_reader(con),"incremental","Could not verify synthetic ledger checkpoint.")
   list(contract=.inc_contract,initialized=r$initialized,checkpoint=.inc_state_sha(r$state),
        events=nrow(r$state$events),keys=nrow(r$state$heads),quarantined=nrow(r$state$quarantine))
@@ -229,6 +233,9 @@ etl_incremental_checkpoint <- function(con) {
 etl_incremental_events <- function(con,events,source_scope,dry_run=TRUE,
                                    expected_checkpoint=NULL,max_events=100L) {
   .inc_conn(con)
+  .inc_events_impl(con,events,source_scope,dry_run,expected_checkpoint,max_events)
+}
+.inc_events_impl <- function(con,events,source_scope,dry_run,expected_checkpoint,max_events,owned_guard=NULL) {
   if (!is.logical(dry_run)||length(dry_run)!=1L||is.na(dry_run))
     .abort_etl("incremental","Select dry_run TRUE or FALSE.")
   input <- .inc_event_input(events,source_scope,max_events)
@@ -237,6 +244,7 @@ etl_incremental_events <- function(con,events,source_scope,dry_run=TRUE,
   .safe(DBI::dbBegin(con),"incremental","Could not begin dedicated local transaction; use a connection with no active transaction.")
   committed <- FALSE
   on.exit(if(!committed) try(DBI::dbRollback(con),silent=TRUE),add=TRUE)
+  if (!is.null(owned_guard)) owned_guard(con)
   r <- .safe(.inc_reader(con),"incremental","Could not verify existing ledger.")
   before <- .inc_state_sha(r$state)
   if (!is.null(expected_checkpoint)&&!identical(expected_checkpoint,before))

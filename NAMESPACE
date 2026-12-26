@@ -12,3 +12,7 @@ export(etl_preview_file)
 
 export(etl_incremental_events)
 export(etl_incremental_checkpoint)
+
+export(etl_incremental_file_create)
+export(etl_incremental_file_checkpoint)
+export(etl_incremental_file_events)

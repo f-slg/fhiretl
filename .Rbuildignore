@@ -9,3 +9,4 @@
 ^CITATION\.cff$
 ^docs$
 ^tests/integration$
+^tools$
