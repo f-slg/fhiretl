@@ -225,3 +225,10 @@ and cumulative source payload sizes before retaining batches. This does not
 bound driver prefetch or the global R graph heap. Optional exact Git SHA pins
 check installed engines before source reads; stable callers can omit pins
 and use the supported API. See [ADR 0006](docs/adr/0006-payload-bounds.md).
+
+### MySQL Community source experiment
+
+Separate isolated CI exercises MySQL Community 8.4.5 with the RMariaDB driver,
+explicit UTC TIMESTAMP, unsigned BIGINT and DECIMAL text casts, bound SELECT
+and bounded offline R4 previews. Success applies to this configuration, not
+all MySQL or MariaDB versions. See [ADR 0009](docs/adr/0009-mysql-source.md).
