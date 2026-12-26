@@ -11,3 +11,11 @@ test_that("document projection retains only explicit supported BSON values", {
   expect_error(fhiretl:::.mongo_frame('{}', c(amount = "decimal")), "object|Missing")
   expect_error(fhiretl:::.mongo_frame('{"amount":[1,2]}', c(amount = "decimal")), "wrapper")
 })
+
+test_that("Mongo projection does not dereference a path or URL", {
+  file <- tempfile()
+  writeLines('{"amount":{"$numberDecimal":"72.00"}}', file)
+  on.exit(unlink(file), add = TRUE)
+  expect_error(fhiretl:::.mongo_frame(file, c(amount = "decimal")), "literal")
+  expect_error(fhiretl:::.mongo_frame("https://example.invalid/document", c(amount = "decimal")), "literal")
+})

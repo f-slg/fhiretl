@@ -57,7 +57,7 @@ etl_preview_fhir <- function(con, query, mapping, params = list(),
   "preview", "Construction or graph validation failed.")
   # The original serialization preserves decimal scale; parsing is only used
   # for reconciliation over logical identities, not to reconstruct JSON.
-  parsed <- .safe(jsonlite::fromJSON(built, simplifyVector = FALSE), "preview",
+  parsed <- .safe(jsonlite::parse_json(built, simplifyVector = FALSE), "preview",
                   "Could not interpret the constructed collection.")
   keys <- vapply(parsed$entry, function(x) {
     r <- x$resource

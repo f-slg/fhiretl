@@ -207,3 +207,13 @@ requires version-preconditioned PUT, checks CapabilityStatement, reconciles
 entry status and identity with redacted OperationOutcome severity counts, and
 never retries POST. No production transport, authentication or server-side
 clinical conformance claim. See [ADR 0004](docs/adr/0004-destination-mock.md).
+
+### Snapshot integrity and analytic precision (hardening candidate)
+
+SQLite managed snapshots use a canonical typed multiset digest in addition to
+schema and row count; same-shape external alterations fail closed on replay.
+Legacy checkpoints without content digest require a new managed table.
+**Analytic decimal values are SQLite REAL (binary64), not exact decimal storage.**
+The separate source-to-resource preview preserves explicit decimal text under
+tested contracts; this does not make analytic SQL decimal output exact.
+See [ADR 0005](docs/adr/0005-content-integrity.md).

@@ -33,7 +33,9 @@
 
 .mongo_frame <- function(lines, columns) {
   rows <- lapply(lines, function(line) {
-    object <- .safe(jsonlite::fromJSON(line, simplifyVector = FALSE),
+    if (!is.character(line) || length(line) != 1L || is.na(line) || !startsWith(trimws(line), "{"))
+      .abort_etl("mongo", "Expected literal Extended JSON object text.")
+    object <- .safe(jsonlite::parse_json(line, simplifyVector = FALSE),
                     "mongo", "Invalid Extended JSON document.")
     if (!is.list(object) || is.null(names(object)) || anyDuplicated(names(object)))
       .abort_etl("mongo", "Expected an Extended JSON object with unique field names.")

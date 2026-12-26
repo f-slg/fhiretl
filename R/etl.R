@@ -78,7 +78,11 @@
                        line = offset + j, file_index = i)
           }
           if (!nzchar(trimws(txt))) next
-          resource <- tryCatch(jsonlite::fromJSON(txt, simplifyVector = FALSE),
+          if (!startsWith(trimws(txt), "{")) {
+            .abort_etl("input", "Each nonblank line must be a literal JSON FHIR resource object (not a Bundle).",
+                       line = offset + j, file_index = i)
+          }
+          resource <- tryCatch(jsonlite::parse_json(txt, simplifyVector = FALSE),
                                error = function(e) NULL)
           kind <- if (is.list(resource)) resource[["resourceType"]] else NULL
           if (!startsWith(trimws(txt), "{") ||
@@ -165,12 +169,21 @@
   if (nrow(x) != 1L || !isTRUE(x$format[[1L]] == 1L)) {
     .abort_etl("checkpoint", "Checkpoint has an incompatible format.")
   }
-  m <- jsonlite::fromJSON(x$manifest_json[[1L]], simplifyVector = TRUE)
-  if (!is.list(m) || !identical(m$run_id, x$run_id[[1L]]) ||
-      !identical(m$table, table) || !is.numeric(m$rows) ||
-      length(m$rows) != 1L || is.na(m$rows) || !is.finite(m$rows) ||
-      m$rows < 0 || !is.character(m$columns)) {
+  txt <- x[["manifest_json"]][[1L]]
+  if (!is.character(txt) || length(txt) != 1L || is.na(txt) || !startsWith(trimws(txt), "{"))
+    .abort_etl("checkpoint", "Checkpoint must contain literal JSON object text.")
+  m <- jsonlite::parse_json(txt, simplifyVector = TRUE)
+  if (!is.list(m) || !identical(m[["run_id", exact = TRUE]], x$run_id[[1L]]) ||
+      !identical(m[["table", exact = TRUE]], table) || !is.numeric(m[["rows", exact = TRUE]]) ||
+      length(m[["rows", exact = TRUE]]) != 1L || is.na(m[["rows", exact = TRUE]]) || !is.finite(m[["rows", exact = TRUE]]) ||
+      m[["rows", exact = TRUE]] < 0 || !is.character(m[["columns", exact = TRUE]])) {
     .abort_etl("checkpoint", "Checkpoint contents are incompatible.")
+  }
+  if (!identical(m[["integrity_contract"]], "sqlite-typed-multiset-v1") ||
+      !is.character(m[["content_sha256"]]) || length(m[["content_sha256"]]) != 1L ||
+      is.na(m[["content_sha256"]]) || !grepl("^[a-f0-9]{64}$", m[["content_sha256"]]) ||
+      !is.character(m[["fhir_types"]]) || length(m[["fhir_types"]]) != length(m[["columns"]])) {
+    .abort_etl("checkpoint", "Checkpoint lacks a supported typed content digest; rebuild in a new managed table.")
   }
   m
 }
@@ -179,12 +192,50 @@
   DBI::dbGetQuery(con, paste0("SELECT COUNT(*) AS n FROM ", .quote(con, name)))$n[[1L]]
 }
 
+.content_digest <- function(con, table, columns, fhir_types) {
+  declared <- DBI::dbGetQuery(con, paste0("PRAGMA table_info(", .quote(con, table), ")"))
+  expected_types <- unname(.sql_types(stats::setNames(fhir_types, columns)))
+  if (!identical(declared[["name"]], columns) ||
+      !identical(toupper(declared[["type"]]), expected_types))
+    .abort_etl("checkpoint", "Managed table declaration does not match its checkpoint.")
+  # SQLite storage type prefix and canonical byte/text/numeric encoding.
+  # Sort the row representation, retaining duplicates, to make the digest
+  # a multiset identity rather than relying on accidental physical row order.
+  term <- vapply(columns, function(name) {
+    col <- .quote(con, name)
+    paste0("CASE typeof(", col, ") WHEN 'null' THEN 'N' ",
+      "WHEN 'integer' THEN 'I:' || printf('%lld', ", col, ") ",
+      "WHEN 'real' THEN 'R:' || printf('%!.26g', ", col, ") ",
+      "WHEN 'text' THEN 'T:' || hex(CAST(", col, " AS BLOB)) ",
+      "WHEN 'blob' THEN 'B:' || hex(", col, ") END")
+  }, character(1))
+  query <- paste0("SELECT ", paste(term, collapse = " || '|' || "),
+                  " AS row_repr FROM ", .quote(con, table),
+                  " ORDER BY row_repr COLLATE BINARY")
+  seed <- digest::digest(as.character(jsonlite::toJSON(
+    list(contract = "sqlite-typed-multiset-v1", columns = as.list(columns),
+         types = as.list(expected_types)), auto_unbox = TRUE)), algo = "sha256", serialize = FALSE)
+  res <- DBI::dbSendQuery(con, query)
+  on.exit(try(DBI::dbClearResult(res), silent = TRUE), add = TRUE)
+  repeat {
+    batch <- DBI::dbFetch(res, n = 1000L)[["row_repr"]]
+    if (!length(batch)) break
+    if (anyNA(batch)) .abort_etl("checkpoint", "Could not encode typed destination rows.")
+    seed <- digest::digest(paste(seed, paste(batch, collapse = "\n"), sep = "\n"),
+                          algo = "sha256", serialize = FALSE)
+  }
+  seed
+}
+
 .assert_active <- function(con, table, m) {
   if (!.exists(con, table) ||
-      !identical(DBI::dbListFields(con, table), unname(m$columns)) ||
-      !isTRUE(as.numeric(.row_count(con, table)) == m$rows)) {
+      !identical(DBI::dbListFields(con, table), unname(m[["columns"]])) ||
+      !isTRUE(as.numeric(.row_count(con, table)) == m[["rows"]])) {
     .abort_etl("checkpoint", "Managed table is missing or does not match its checkpoint; refusing automatic repair.")
   }
+  actual <- .content_digest(con, table, unname(m[["columns"]]), unname(m[["fhir_types"]]))
+  if (!identical(actual, m[["content_sha256"]]))
+    .abort_etl("checkpoint", "Managed table content does not match its checkpoint; refusing automatic repair.")
 }
 
 #' Read the committed manifest for a managed table
@@ -242,7 +293,7 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   # build without Git metadata retains its original snapshot identity.
   revision <- .fhirviews_revision()
   identity_fields <- list(
-    format = 1L, files = as.list(hashes), view_sha256 = view_sha,
+    format = 1L, integrity_contract = "sqlite-typed-multiset-v1", files = as.list(hashes), view_sha256 = view_sha,
     resource = v$resource, table = table, fhirviews = engine,
     fhiretl = version, sqlite_adapter = adapter,
     batch_size = as.integer(batch_size))
@@ -320,7 +371,12 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
     .abort_etl("input", "An input file changed during loading; load rolled back.")
   }
 
-  manifest <- list(format = 1L, run_id = run_id, table = table,
+  content_sha <- .safe(.content_digest(con, .stage_table, names(column_types), unname(column_types)),
+                       "reconcile", "Could not derive the typed staging content digest.")
+  manifest <- list(format = 1L, integrity_contract = "sqlite-typed-multiset-v1",
+                   content_sha256 = content_sha,
+                   decimal_storage = "SQLite REAL (binary64; not exact)",
+                   run_id = run_id, table = table,
                    resource = v$resource, source_sha256 = unname(hashes),
                    view_sha256 = view_sha, columns = names(column_types),
                    fhir_types = unname(column_types),
