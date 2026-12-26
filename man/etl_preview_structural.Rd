@@ -29,7 +29,7 @@ distinct source columns. All projected values must be character.}
 \item{previous}{Optional previous manifest for same-model, same-scope replay.}
 \item{include_resources}{TRUE includes generated literal resource JSON strings.}
 \item{engine_mode}{Candidate mode (default) retains Git SHA gates; release mode uses explicit exact package versions and model manifest pin.}
-\item{expected_versions}{Named exact versions fhirviews 0.5.1, fhirbuild 0.2.0, fhircore 0.1.0, only in release mode.}
+\item{expected_versions}{Named exact versions fhirviews 0.5.1 or explicitly selected 0.6.0, fhirbuild 0.2.0, fhircore 0.1.0, only in release mode.}
 \item{expected_model_manifest}{Caller-pinned literal sha256: manifest fingerprint, mandatory in release mode; no remote lookup.}
 }
 \value{A redacted plan or structural preview with resource counts, scoped
@@ -43,7 +43,7 @@ valueString/valueBoolean/valueInteger, R5 additionally subject.reference and
 effectiveDateTime, R6 snapshot valueString/valueBoolean/valueInteger/organizer/
 statusReason.text. R6 is experimental; DSTU1 and R4 use separate paths. Source boolean text
 is explicitly true/false and integer text must fit the exact 32-bit range.
-References are not resolved. The demo- scope convention is not anonymization or PHI detection. Do not use real records. Release mode pins the model fingerprint in addition to the delegated shared model validation. Exact version is an API contract, not proof of installed package authenticity.
+References are not resolved. The demo- scope convention is not anonymization or PHI detection. Do not use real records. Release mode requires ordinary installed engine metadata without candidate Git SHA provenance and pins the model fingerprint in addition to the delegated shared model validation. Exact version is an API contract, not proof of installed package authenticity.
 No partial or unsupported resource, profile, terminology, clinical validation
 or full resource coverage. Payload bounds are checked after fetch, not a heap
 limit. Model bytes must be locally supplied; no download occurs in the API.}

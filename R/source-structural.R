@@ -64,13 +64,17 @@
 }
 
 .structural_release_gate <- function(expected_versions) {
-  supported <- .structural_release_versions()
+  baseline <- .structural_release_versions()
+  corrective <- baseline
+  corrective[["fhirviews"]] <- "0.6.0"
   if (!is.character(expected_versions) || anyNA(expected_versions) ||
       anyDuplicated(names(expected_versions)) ||
-      !setequal(names(expected_versions), names(supported)) ||
-      !identical(expected_versions[names(supported)], supported))
+      !setequal(names(expected_versions), names(baseline)))
     .abort_etl("structural", "Release mode requires the exact supported engine versions.")
-  supported
+  selected <- expected_versions[names(baseline)]
+  if (!identical(selected, baseline) && !identical(selected, corrective))
+    .abort_etl("structural", "Release mode requires the exact supported engine versions.")
+  selected
 }
 
 .structural_model_pin <- function(pin) {
@@ -140,6 +144,9 @@ etl_preview_structural <- function(con, query, resource, fields, target_fhir_ver
     if (!requireNamespace(pkg, quietly = TRUE) ||
         !identical(as.character(utils::packageVersion(pkg)), expected_versions[[pkg]]))
       .abort_etl("structural", "Installed engine does not match the exact release version.")
+    # Ordinary version contract is separate from candidate SHA provenance.
+    if (!identical(.preview_engine(pkg)$sha, NA_character_))
+      .abort_etl("structural", "Release mode requires ordinary installed engine metadata, not candidate SHA provenance.")
   }
   if (!requireNamespace("fhircore", quietly = TRUE) ||
       (engine_mode == "candidate" && !identical(.preview_engine("fhircore")$sha, core_pin)) ||

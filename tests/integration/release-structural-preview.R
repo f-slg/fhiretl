@@ -1,5 +1,6 @@
 library(fhiretl)
-versions <- c(fhirviews = "0.5.1", fhirbuild = "0.2.0", fhircore = "0.1.0")
+versions <- c(fhirviews = Sys.getenv("FHIRETL_RELEASE_VIEWS", "0.5.1"), fhirbuild = "0.2.0", fhircore = "0.1.0")
+stopifnot(versions[["fhirviews"]] %in% c("0.5.1","0.6.0"))
 for (pkg in names(versions)) {
   stopifnot(identical(as.character(packageVersion(pkg)), versions[[pkg]]))
   stopifnot(is.null(utils::packageDescription(pkg)[["RemoteSha"]]),
@@ -38,5 +39,18 @@ tryCatch({
   candidate$expected_core_sha <- strrep("c",40)
   fail <- tryCatch(do.call(etl_preview_structural, candidate), error = identity)
   stopifnot(inherits(fail,"fhiretl_error"), grepl("SHA", conditionMessage(fail)))
-  cat("RELEASE STRUCTURAL R5: 2 synthetic Patients; replay; model mismatch and candidate SHA refusal; no RemoteSha: PASS\n")
+  stopifnot(all(vapply(result$manifest$engines,function(e) identical(e$sha,NA_character_),logical(1))))
+  old <- args
+  old$expected_versions[["fhirviews"]] <- if (versions[["fhirviews"]]=="0.6.0") "0.5.1" else "0.6.0"
+  old$query <- "SELECT id, active_text FROM absent"
+  fail <- tryCatch(do.call(etl_preview_structural, old), error = identity)
+  stopifnot(inherits(fail,"fhiretl_error"), grepl("Installed engine", conditionMessage(fail), fixed=TRUE))
+  wrongdev <- args
+  wrongdev$expected_versions[["fhirviews"]] <- "0.6.0.9000"
+  fail <- tryCatch(do.call(etl_preview_structural, wrongdev), error = identity)
+  stopifnot(inherits(fail,"fhiretl_error"), grepl("exact supported", conditionMessage(fail), fixed=TRUE))
+  r4 <- etl_preview_fhir(con,"SELECT id FROM p ORDER BY id",fhirbuild::build_mapping("Patient",fields=c(id="id")),max_rows=2L,dry_run=FALSE,include_bundle=TRUE)
+  stopifnot(r4$manifest$resources==2L, r4$manifest$target_fhir_version=="4.0.1")
+  cat("RELEASE STRUCTURAL R5: 2 synthetic Patients; replay; model mismatch and candidate SHA refusal; no RemoteSha: PASS ",versions[["fhirviews"]],"\n",sep="")
+  cat("RELEASE R4 PREVIEW and exact old/new mismatch and unreviewed dev refusal: PASS\n")
 }, finally=DBI::dbDisconnect(con))

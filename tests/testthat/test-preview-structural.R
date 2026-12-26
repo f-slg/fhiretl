@@ -40,6 +40,18 @@ test_that("release capability dry-run fails closed and preserves candidate mode"
   expect_identical(plan$status, "dry-run")
   expect_identical(plan$expected_versions, versions)
   expect_identical(plan$expected_model_manifest, pin)
+  corrected <- versions
+  corrected[["fhirviews"]] <- "0.6.0"
+  expect_identical(do.call(etl_preview_structural, modifyList(args, list(expected_versions = corrected)))$expected_versions, corrected)
+  expect_identical(do.call(etl_preview_structural, modifyList(args, list(expected_versions = rev(corrected))))$expected_versions, corrected)
+  for (unreviewed in c("0.6.0.9000", "0.6.1", "0.5.0")) {
+    wrong <- corrected; wrong[["fhirviews"]] <- unreviewed
+    expect_error(do.call(etl_preview_structural, modifyList(args, list(expected_versions = wrong))), "exact supported")
+  }
+  wrong <- corrected; wrong[["fhircore"]] <- "0.1.1"
+  expect_error(do.call(etl_preview_structural, modifyList(args, list(expected_versions = wrong))), "exact supported")
+  wrong <- corrected; wrong[["fhirbuild"]] <- "0.2.1"
+  expect_error(do.call(etl_preview_structural, modifyList(args, list(expected_versions = wrong))), "exact supported")
   expect_error(do.call(etl_preview_structural, modifyList(args, list(expected_versions = c(fhirviews = "0.5.2")))), "exact supported")
   expect_error(do.call(etl_preview_structural, modifyList(args, list(expected_model_manifest = "bad"))), "exact model manifest")
   expect_error(do.call(etl_preview_structural, modifyList(args, list(expected_engine_shas = c(fhirviews = strrep("a", 40))))), "Do not mix")
