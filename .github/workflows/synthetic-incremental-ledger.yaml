@@ -1,0 +1,53 @@
+name: Synthetic incremental ledger transactional QA
+on:
+  push:
+    branches: ['experiment/synthetic-incremental-ledger']
+    paths: ['R/incremental-ledger.R','man/etl_incremental_events.Rd','NAMESPACE','tests/testthat/test-incremental-ledger.R','.github/workflows/synthetic-incremental-ledger.yaml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: f-slg/fhirviews
+          ref: 364106e780db7719f5d8e84be09b21ceddd60be9
+          path: qa-views-source
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Stage declared focused dependencies before isolation
+        run: |
+          Rscript -e 'install.packages(c("cli","httr2","jsonlite","rlang","V8","DBI","digest","RSQLite","testthat")); stopifnot(all(vapply(c("cli","httr2","jsonlite","rlang","V8","DBI","digest","RSQLite","testthat"),requireNamespace,logical(1),quietly=TRUE)))'
+      - name: Exact source install and isolated synthetic transaction tests
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          host="$(readlink /proc/self/ns/net)"
+          sudo unshare --net --fork -- bash -c '
+            set -euo pipefail
+            [[ "$(readlink /proc/self/ns/net)" != "$1" ]]
+            [[ "$(ip -o link show | awk -F"[: ]+" '\''{print $2}'\'')" == lo ]]
+            [[ -z "$(ip -o route show)" && -z "$(ip -6 -o route show)" ]]
+            echo "Verified isolated synthetic test namespace: loopback only, no routes"
+            shift
+            user="$1"; shift
+            exec runuser -u "$user" -- env PATH="$1" HOME="$2" R_LIBS_USER="$3" LANG=C.UTF-8 TZ=UTC bash -ec '\''
+              root="$1"; stage="$(mktemp -d)"
+              trap "rm -rf -- \"$stage\"" EXIT
+              test "$(git -C "$root/qa-views-source" rev-parse HEAD)" = 364106e780db7719f5d8e84be09b21ceddd60be9
+              (cd "$stage"; R CMD build --no-build-vignettes "$root/qa-views-source"; R CMD INSTALL fhirviews_0.6.0.tar.gz)
+              mkdir "$stage/source"
+              git -C "$root" archive HEAD | tar -x -C "$stage/source"
+              (cd "$stage"; R CMD build --no-build-vignettes "$stage/source"; R CMD INSTALL fhiretl_0.2.0.9001.tar.gz)
+              cd "$root"
+              Rscript --vanilla -e "library(fhiretl); stopifnot(packageVersion(\"fhiretl\")==\"0.2.0.9001\",packageVersion(\"fhirviews\")==\"0.6.0\"); testthat::test_file(\"tests/testthat/test-incremental-ledger.R\",stop_on_failure=TRUE); testthat::test_file(\"tests/testthat/test-input-guard.R\",stop_on_failure=TRUE)"
+            '\'' _ "$4"
+          ' _ "$host" "$USER" "$PATH" "$HOME" "${R_LIBS_USER:-}" "$root"

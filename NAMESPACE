@@ -9,3 +9,6 @@ export(etl_source_plan)
 export(etl_preview_structural)
 
 export(etl_preview_file)
+
+export(etl_incremental_events)
+export(etl_incremental_checkpoint)
