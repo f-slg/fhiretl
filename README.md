@@ -128,3 +128,42 @@ References: [FHIR R4](https://hl7.org/fhir/R4/) ·
 [FHIR Bulk Data](https://hl7.org/fhir/uv/bulkdata/)
 
 Author: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522)
+
+## Candidate compatibility — 143-type coverage gate
+
+Development branch **compat/fhirviews-0.7** targets the exact [fhirviews PR #49
+candidate](https://github.com/f-slg/fhirviews/tree/672ada20e29a878cd34ea05a5efcc4d6674c1f09)
+(672ada20e29a878cd34ea05a5efcc4d6674c1f09; package version 0.6.0.9000, a candidate for 0.7).
+The dependency remains fhirviews >= 0.5.1: no draft dependency or Remotes
+entry is pinned in DESCRIPTION. A separate branch-only GitHub Actions lane
+installs the exact SHA, verifies the installed revision, and runs the same
+package checks; no artifacts or dependency cache are uploaded by that lane.
+The ordinary cross-platform CRAN dependency path remains intact.
+
+The test suite freezes all 143 concrete resource type names from the
+candidate's R4 mapping registry. It generates synthetic id and meta.versionId
+fixtures for **every type**, plus a distractor of a different type, and runs
+through the actual typed ViewDefinition evaluator, SQLite publication,
+checkpoint and identical replay. It compares the snapshot to the runtime
+registry when the installed upstream exposes it. A targeted mixed-type
+test additionally checks a filtered Observation view, a reference and a
+quantity choice value. This is a **143-type projection/persistence smoke
+gate**, not a claim that all FHIR elements, profiles, construction, server
+interactions, or reverse mappings are supported or validated. Passing results
+require execution; see CI, not this text, for the current outcome. If the
+installed fhirviews package records an exact Git SHA, fhiretl includes it in
+the snapshot identity and manifest. Existing released builds without a Git
+SHA retain their original run identity.
+
+## Toward multi-source FHIR integration
+
+See [ADR 0001](docs/adr/0001-multisource-to-fhir.md) for the connector matrix
+and acceptance plan for Oracle, PostgreSQL, SQL Server, MySQL, MariaDB,
+SQLite, DuckDB and MongoDB, including precision, checkpoints, credential
+handling and reconciliation. The new experimental etl_stream_dbi() adapter
+returns a redacted dry-run by default and can explicitly stream bounded
+parameterized SELECT results to a callback. SQLite synthetic tests are
+provided; other driver support remains unverified. It does not yet transform
+or deliver resources to FHIR; the planned outbound adapter delegates mapping
+to fhirbuild and client protocol operations to fhirviews. No FHIR writes are
+enabled by default or implemented by this prototype.

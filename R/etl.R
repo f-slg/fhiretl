@@ -197,6 +197,16 @@ etl_checkpoint <- function(con, table) {
   .safe(.read_checkpoint(con, table), "checkpoint", "Could not read checkpoint metadata.")
 }
 
+# Optional exact Git provenance from the installed package DESCRIPTION.
+.fhirviews_revision <- function() {
+  desc <- utils::packageDescription("fhirviews")
+  sha <- desc[["RemoteSha"]]
+  if (is.null(sha)) sha <- desc[["GithubSHA1"]]
+  if (!is.character(sha) || length(sha) != 1L ||
+      is.na(sha) || !grepl("^[0-9a-fA-F]{40}$", sha)) return(NULL)
+  tolower(sha)
+}
+
 #' Load a complete local FHIR snapshot
 #' @param files Ordered paths to local NDJSON or gzip NDJSON files.
 #' @param view Portable SQL on FHIR ViewDefinition; each column must specify a primitive type.
@@ -227,11 +237,17 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   engine <- as.character(utils::packageVersion("fhirviews"))
   version <- as.character(utils::packageVersion("fhiretl"))
   adapter <- as.character(utils::packageVersion("RSQLite"))
-  identity <- jsonlite::toJSON(list(
+  # Development installations can share a version number despite different
+  # commits. Include recorded exact Git provenance when available; a released
+  # build without Git metadata retains its original snapshot identity.
+  revision <- .fhirviews_revision()
+  identity_fields <- list(
     format = 1L, files = as.list(hashes), view_sha256 = view_sha,
     resource = v$resource, table = table, fhirviews = engine,
     fhiretl = version, sqlite_adapter = adapter,
-    batch_size = as.integer(batch_size)), auto_unbox = TRUE)
+    batch_size = as.integer(batch_size))
+  if (!is.null(revision)) identity_fields$fhirviews_git_sha <- revision
+  identity <- jsonlite::toJSON(identity_fields, auto_unbox = TRUE)
   run_id <- digest::digest(enc2utf8(as.character(identity)),
                            algo = "sha256", serialize = FALSE)
 
@@ -314,6 +330,7 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
                    fhirviews_version = engine, fhiretl_version = version,
                    sqlite_adapter_version = adapter,
                    committed_at_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
+  if (!is.null(revision)) manifest$fhirviews_git_sha <- revision
   # Publish data and checkpoint atomically. SQLite DDL is transactional.
   .safe({
     if (!is.null(previous)) DBI::dbRemoveTable(con, table)

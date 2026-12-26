@@ -78,3 +78,38 @@ artefactos de compilación. Las pruebas son evidencia una vez ejecutadas con
 Referencias: [FHIR R4](https://hl7.org/fhir/R4/) · [SQL on FHIR](https://sql-on-fhir.org/) · [Bulk Data](https://hl7.org/fhir/uv/bulkdata/).
 
 Autor: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522).
+
+## Compatibilidad candidata: puerta de pruebas para 143 tipos
+
+La rama de desarrollo **compat/fhirviews-0.7** apunta al [commit exacto de
+fhirviews](https://github.com/f-slg/fhirviews/tree/672ada20e29a878cd34ea05a5efcc4d6674c1f09)
+672ada20e29a878cd34ea05a5efcc4d6674c1f09 del PR #49 (versión de desarrollo 0.6.0.9000, candidata a 0.7).
+La dependencia sigue siendo fhirviews >= 0.5.1; no se añade una dependencia
+experimental fija a DESCRIPTION. Una CI independiente de la rama instala ese
+SHA, verifica la revisión instalada y ejecuta la comprobación del paquete,
+sin artefactos ni caché. La ruta ordinaria de CRAN en tres sistemas permanece.
+
+Se congelan los 143 nombres concretos del registro R4 candidato. Para cada
+tipo se generan objetos sintéticos con id y meta.versionId, más un objeto
+de tipo distinto. Se comprueba el flujo real ViewDefinition tipada → SQLite
+→ checkpoint → repetición idéntica, y se compara el registro dinámico cuando
+la versión instalada lo expone. Una prueba adicional sobre una Observación
+comprueba filtro, referencia y valor Quantity. Esto constituye una **puerta de
+pruebas básica de proyección y persistencia para 143 tipos**, no certificación
+de perfiles, validación clínica de cada recurso, campos completos,
+construcción ni mapeo inverso. Los resultados deben verificarse mediante CI.
+Si fhirviews registra un SHA Git exacto, queda incorporado a la identidad y
+manifiesto de fhiretl; las versiones publicadas sin SHA conservan el contrato
+anterior.
+
+## Hacia la integración de múltiples orígenes con FHIR
+
+El [ADR 0001](docs/adr/0001-multisource-to-fhir.md) define la arquitectura y
+las pruebas por conector: Oracle, PostgreSQL, SQL Server, MySQL, MariaDB,
+SQLite, DuckDB y MongoDB, incluyendo precisión, checkpoints y reconciliación.
+El nuevo prototipo experimental etl_stream_dbi() devuelve por defecto un plan
+sin ejecutar SQL; con autorización explícita permite consultas SELECT con
+parámetros enlazados y lectura acotada por bloques. Se incorporan pruebas
+sintéticas de SQLite, sin afirmar soporte verificado para los otros motores.
+La entrega FHIR futura delegará el mapeo a fhirbuild y el cliente al paquete
+fhirviews. En este prototipo no se implementan escrituras remotas a FHIR.

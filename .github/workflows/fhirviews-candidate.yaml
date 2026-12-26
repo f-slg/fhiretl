@@ -1,0 +1,36 @@
+name: fhirviews pinned candidate
+on:
+  push:
+    branches:
+      - compat/fhirviews-0.7
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
+      R_KEEP_PKG_SOURCE: "yes"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact fhirviews candidate and local test dependencies
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
+                             "jsonlite", "RSQLite", "testthat"))
+          expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
+          remotes::install_github("f-slg/fhirviews", ref = expected,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE)
+          got <- utils::packageDescription("fhirviews")$RemoteSha
+          stopifnot(identical(got, expected))
+          cat("Pinned fhirviews version:", as.character(packageVersion("fhirviews")),
+              "SHA:", got, "\n")
+      - name: R CMD check on candidate (no cache or artifact upload)
+        shell: Rscript {0}
+        run: rcmdcheck::rcmdcheck(args = "--no-manual", error_on = "warning")
