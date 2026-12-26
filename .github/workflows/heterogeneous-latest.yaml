@@ -1,0 +1,92 @@
+name: Latest candidate heterogeneous source regression
+on:
+  push:
+    branches: ['qa/heterogeneous-latest-candidate']
+    paths: ['.github/workflows/heterogeneous-latest.yaml','tests/integration/heterogeneous-latest.R']
+permissions:
+  contents: read
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FHIRETL_HETEROGENEOUS_QA: '1'
+      FHIRETL_EXPECT_FHIRCORE_SHA: af19c2e66c9910ada47d05b273dc464cea5b518f
+      FHIRETL_EXPECT_FHIRBUILD_SHA: 5d9c4b6a7c03db4170782bd53c7e37a344498c77
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: 8c5f4805699398f66080965fe4de7cf87510d8de
+    services:
+      postgres:
+        image: postgres:16.8@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+        ports:
+          - '127.0.0.1:5432:5432'
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      mysql:
+        image: mysql:8.4.5@sha256:679e7e924f38a3cbb62a3d7df32924b83f7321a602d3f9f967c01b3df18495d6
+        env:
+          MYSQL_ROOT_PASSWORD: synthetic-root
+          MYSQL_DATABASE: fixture
+          MYSQL_USER: fixture
+          MYSQL_PASSWORD: synthetic-only
+        ports:
+          - '127.0.0.1:3306:3306'
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+      mongo:
+        image: mongo:7.0.16@sha256:c630c59342c1493d50345136df2af14a76b9e827dd5316bfabee07a0880a5f3a
+        ports:
+          - '127.0.0.1:27017:27017'
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact candidate chain and prior driver versions
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes","DBI","digest","jsonlite","RPostgres","RMariaDB","mongolite","xml2"))
+          drivers <- c(RPostgres="1.5.0",RMariaDB="1.4.0",mongolite="4.1.0")
+          for (p in names(drivers)) stopifnot(identical(as.character(packageVersion(p)),drivers[[p]]))
+          pins <- c(fhirviews=Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA"),fhircore=Sys.getenv("FHIRETL_EXPECT_FHIRCORE_SHA"),fhirbuild=Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA"))
+          for (p in names(pins)) {
+            remotes::install_github(paste0("f-slg/",p),ref=pins[[p]],dependencies=NA,upgrade="never",build_vignettes=FALSE,auth_token=Sys.getenv("GITHUB_PAT"))
+            stopifnot(identical(packageDescription(p)[["RemoteSha"]],pins[[p]]))
+          }
+      - name: Install exact ETL runtime (QA scripts excluded)
+        run: R CMD INSTALL .
+      - name: Verify PostgreSQL real fixture source
+        id: postgres
+        continue-on-error: true
+        run: Rscript tests/integration/heterogeneous-latest.R postgres
+      - name: Verify MySQL Community real fixture source
+        id: mysql
+        continue-on-error: true
+        run: Rscript tests/integration/heterogeneous-latest.R mysql
+      - name: Verify MongoDB real fixture source
+        id: mongo
+        continue-on-error: true
+        run: Rscript tests/integration/heterogeneous-latest.R mongo
+      - name: Preserve real fixture check outcomes
+        if: always()
+        run: |
+          test "${{ steps.postgres.outcome }}" = success
+          test "${{ steps.mysql.outcome }}" = success
+          test "${{ steps.mongo.outcome }}" = success
