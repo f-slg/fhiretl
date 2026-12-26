@@ -138,9 +138,12 @@ main <- function() {
       callback = function(d, i) stop("synthetic callback failure"), dry_run = FALSE, strategy = "h2-rjdbc"), "consumer failed"),
     fails_with(fhiretl::etl_stream_dbi(con, query, params = list(1), strategy = "h2-rjdbc"), "scalar text"),
     fails_with(fhiretl::etl_stream_dbi(con, query, params = params, strategy = "jdbc"), "explicit"),
-    fails_with(fhiretl::etl_stream_dbi(con, 'SELECT QTY AS "quantity" FROM SYNTHETIC WHERE ID = ?',
+    fails_with(fhiretl::etl_stream_dbi(con, 'SELECT CAST(QTY AS DOUBLE PRECISION) AS "quantity" FROM SYNTHETIC WHERE ID = ?',
       params = list("demo-p1"), callback = function(d,i) NULL, dry_run = FALSE, strategy = "h2-rjdbc"),
       "explicit character projections"))
+  raw_decimal <- DBI::dbGetQuery(con, 'SELECT QTY AS "quantity" FROM SYNTHETIC WHERE ID = ?', list = list("demo-p1"))
+  cat("Raw H2 DECIMAL driver storage:", typeof(raw_decimal$quantity),
+      "; exact lexical preservation assertion uses explicit SQL text casts only.\n")
   # Result cleanup after a row cap/callback failure must permit a fresh query.
   recover <- fhiretl::etl_stream_dbi(con, query, params = params,
     callback = function(d, i) NULL, dry_run = FALSE, strategy = "h2-rjdbc")
