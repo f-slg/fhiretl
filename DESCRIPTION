@@ -1,7 +1,7 @@
 Package: fhiretl
 Type: Package
-Title: Transactional FHIR Analytics Pipelines
-Version: 0.0.0.9000
+Title: Transactional FHIR Analytics and Offline Construction Pipelines
+Version: 0.1.0.9000
 Authors@R: person("Ronald Fabricio", "Salas Guerrero",
     email = "fabriciosalasguerrero@gmail.com",
     role = c("aut", "cre", "cph"),
@@ -12,8 +12,10 @@ Description: Orchestrates local, reproducible extract, transform and load
     SQL on FHIR ViewDefinitions using 'fhirviews', loads typed tables
     in a transaction, and records content identities and checkpoint
     metadata. Repeated identical committed snapshots are not appended.
-    The current implementation is intended for development and testing,
-    not clinical deployment.
+    Provides bounded relational and document source previews using optional
+    'fhirbuild' for resource construction and a synthetic loopback-only
+    transaction review experiment. The current implementation is intended
+    for development and testing, not clinical deployment.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1.0)

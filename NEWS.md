@@ -1,3 +1,26 @@
+# fhiretl 0.1.0.9000 (consolidated development candidate)
+
+- Preserve local typed SQL on FHIR R4 snapshot staging, atomic publication and
+  143-resource common-element projection/replay tests.
+- Check managed SQLite content with typed multiset digest, including same-shape
+  mutation detection; legacy checkpoints without digest fail closed.
+- Explicitly disclose approximate SQLite REAL decimal semantics.
+- Add bounded DBI streaming and offline fhirbuild graph previews with source
+  counts, exact-byte collection/identity digests and replay reconciliation.
+- Verify synthetic source configurations separately: SQLite, PostgreSQL,
+  DuckDB, MariaDB and MySQL Community. MongoDB uses strict projected Extended
+  JSON document preview, not implicit nested flattening or numeric coercion.
+- Add payload byte limits after fetch and before graph accumulation; optional
+  engine SHA pins and supported API gate before source reads.
+- Add narrow version-preconditioned R4 transaction review with synthetic
+  loopback-only execution, capability checks, exact keys/literal JSON,
+  no POST retry, redacted response reconciliation.
+- Include independent digest-pinned disposable HAPI roundtrip and surveillance
+  lab scripts; no live exported transport or clinical validation claim.
+- Consolidated CI combines previously tested source and mock configurations.
+  Bulk Data/incremental replication, production destinations, institutional
+  scoped identity, security and full profile validation remain pending.
+
 # fhiretl 0.0.0.9000 (development)
 
 - Introduce a local NDJSON-to-SQLite snapshot pipeline, using strict

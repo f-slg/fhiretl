@@ -32,7 +32,7 @@ tryCatch({
     "SELECT id, CAST(weight AS VARCHAR) AS weight FROM fictional WHERE id >= ? ORDER BY id",
     "SELECT CAST(big AS VARCHAR) AS big FROM fictional WHERE id >= ? ORDER BY id")
 }, finally = DBI::dbDisconnect(duck, shutdown = TRUE))
-ma <- DBI::dbConnect(RMariaDB::MariaDB(), host = "127.0.0.1", port = 3306L,
+ma <- DBI::dbConnect(RMariaDB::MariaDB(), host = "127.0.0.1", port = as.integer(Sys.getenv("FHIRETL_MARIADB_PORT", "3306")),
                       user = "fixture", password = "synthetic-only",
                       dbname = "fixture")
 tryCatch({
