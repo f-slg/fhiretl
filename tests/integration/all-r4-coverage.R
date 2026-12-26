@@ -2,8 +2,8 @@
 library(fhiretl)
 stopifnot(Sys.getenv("FHIRETL_ALL_R4_TEST") == "1")
 pins <- c(fhirviews = "672ada20e29a878cd34ea05a5efcc4d6674c1f09",
-          fhircore = "05c2a73b8d82678a2fbaabf9ca66baee63d4e351",
-          fhirbuild = "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3")
+          fhircore = "a93e04227ff6086804ff158f37e9ba713858b098",
+          fhirbuild = "5daf912fe55df48e7f20b7c8cda103540d83495c")
 for (p in names(pins)) stopifnot(identical(utils::packageDescription(p)[["RemoteSha"]], pins[[p]]))
 catalogue <- utils::read.csv(system.file("extdata", "model-observed.csv", package = "fhircore"),
                              stringsAsFactors = FALSE)

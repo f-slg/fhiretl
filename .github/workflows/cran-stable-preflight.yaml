@@ -63,32 +63,7 @@ jobs:
           fi
       - name: Proposed stable package check (no services, no upload)
         run: R CMD check --as-cran --no-manual fhiretl_0.2.0.tar.gz
-      - name: Fetch verified local R5 base model outside package check
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import csv,hashlib,os,pathlib,subprocess,sys
-          core=pathlib.Path(os.environ["RUNNER_TEMP"])/"fhircore-source"
-          sys.path.insert(0,str(core/"tools"))
-          from model_inventory import PACKAGES,extract_selected
-          with (core/"inst/extdata/model-observed-packages.csv").open(newline="") as f:
-              rows={r["version"]:r for r in csv.DictReader(f)}
-          v="5.0.0"
-          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"r5-model"
-          root.mkdir()
-          archive=root/"source.tgz"
-          out=root/"package"
-          out.mkdir()
-          subprocess.run(["curl","-fsSL","--retry","2","--max-time","180","--max-filesize",str(100*1024**2),"--proto","=https","--proto-redir","=https","-H","FHIR-Package-Download: tarball",f"https://packages2.fhir.org/packages/{PACKAGES[v]}/{v}","-o",str(archive)],check=True)
-          with archive.open("rb") as f:
-              assert hashlib.file_digest(f,"sha256").hexdigest()==rows[v]["archive_sha256"]
-          extract_selected(archive,out)
-          archive.unlink()
-          with open(os.environ["GITHUB_ENV"],"a") as env:
-              env.write(f"FHIRETL_RELEASE_R5_DIRECTORY={out}\n")
-          PY
-      - name: Verify installed tarball release transport-independent R5 preview
+      - name: Exact built tarball focused NDJSON regression (no external services)
         run: |
           R CMD INSTALL fhiretl_0.2.0.tar.gz
-          Rscript tests/integration/release-structural-preview.R
           FHIRETL_INPUT_GUARD_MODE=enforce Rscript tests/integration/input-guard-observe.R

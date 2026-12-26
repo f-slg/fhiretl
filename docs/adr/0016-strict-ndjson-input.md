@@ -20,3 +20,5 @@ snapshot IDs differ and require explicit atomic replacement. The SQLite REAL
 binary64 analytic contract is unchanged; no lexical decimal rewriting occurs.
 
 Only synthetic fixtures, no external endpoint/PHI.
+
+First guard run 51989777012 passed R CMD check (Status OK, including the new package tests), but its optional subsequent external R5 archive step failed DNS. That unrelated model-download step is kept separate from final focused NDJSON validation; the earlier PR19 R5 release regression succeeded on exact prior package code. The first R4 gate 51989777018 stopped on stale hard-coded dependency pins before resource checks; corrected to the same exact latest core/build pins used by its installer.
