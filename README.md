@@ -1,130 +1,206 @@
 # fhiretl
 
-**Transactional, reproducible FHIR analytics pipelines for R.**
+**Transactional FHIR analytics and bounded offline construction pipelines for R.**
 
-[Español](README.es.md) · [Roadmap](ROADMAP.md) · [Challenges and limitations](#scope-and-safety) · [Security](SECURITY.md)
+[Español](README.es.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [MIT license](LICENSE.md)
 
-[![R-CMD-check](https://github.com/f-slg/fhiretl/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/f-slg/fhiretl/actions/workflows/R-CMD-check.yaml)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+> **Status: proposed stable 0.2.0, prepared but not submitted.** The default branch retains the initial development implementation (0.0.0.9000); this README also describes separately pinned stable and experimental candidates. Installing an unpinned default branch does not install those later features. No CRAN publication, production deployment, clinical certification or HL7 endorsement is claimed.
 
-**Development preview (0.0.0.9000).** It is not submitted to CRAN, not certified for clinical use, and does not claim interoperability with every FHIR server or implementation guide.
+## What fhiretl does
 
-## Purpose
+Transforming FHIR resources into tables is one part of the problem. A health-data pipeline also needs reproducible input identities, explicit source projections, bounded reads, transactional publication, replay detection, and safe failure behavior. fhiretl organizes those responsibilities in the R FHIR family.
 
-FHIR analytics requires more than converting a resource into rows. A pipeline
-needs a repeatable definition, a recoverable publication step, clear handling
-of invalid inputs, and evidence of precisely what it loaded.
-fhiretl is the orchestration layer for these concerns in the R FHIR ecosystem.
-
-| Layer | Responsibility |
+| Package | Responsibility |
 |---|---|
-| [fhirviews](https://github.com/f-slg/fhirviews) | Execute portable SQL on FHIR views and evaluate FHIRPath; access FHIR servers. |
-| fhiretl | Validate the execution contract, stage typed tables, reconcile and publish snapshots, record provenance. |
-| fhirbuild (companion project) | Construct and validate resources from explicit mappings. Not required by this package. |
-
-This implementation delegates transformation semantics to the released
-fhirviews public API (>= 0.5.1, including Spanish names). It does not fork or
-rewrite the FHIRPath engine.
+| [fhircore](https://github.com/f-slg/fhircore) | Exact model fingerprint, release metadata, identity/reference and loss-report primitives |
+| [fhirbuild](https://github.com/f-slg/fhirbuild) | Explicit mappings and offline linked resource construction |
+| [fhirviews](https://github.com/f-slg/fhirviews) | FHIRPath, SQL on FHIR ViewDefinitions and protocol client |
+| **fhiretl** | Bounded source reads, local construction previews, local analytics, atomic SQLite snapshots and reconciliation |
+| [fhirstack](https://github.com/f-slg/fhirstack) | Explicit companion compatibility checks and synthetic integration demonstration |
 
 ```mermaid
 flowchart LR
-  F["Local R4 NDJSON / gzip"] --> P["Preflight: resource shape + SHA-256"]
-  V["Typed ViewDefinition"] --> E["fhirviews strict batch evaluation"]
-  P --> E
-  E --> S["SQLite typed staging"]
-  S --> Q["Reconcile resources / rows and rehash inputs"]
-  Q --> T["Atomic publish: table + current manifest"]
+  S["Reviewed DBI / projected document source"] --> P["Bounded extraction + explicit text projections"]
+  P --> B["fhirbuild offline graph / structural preview"]
+  C["fhircore exact local model"] --> B
+  B --> M["Local R4 collection / resource preview + manifest"]
+  F["Local R4 NDJSON / gzip"] --> V["fhirviews typed ViewDefinition"]
+  V --> T["SQLite staging + typed content digest"]
+  T --> Q["Reconcile and commit"]
+  Q --> K["Atomic table + checkpoint"]
   Q --> R["On failure: rollback"]
+  M -. "Separate isolated experiments" .-> H["Synthetic transaction review / disposable HAPI"]
 ```
 
-## Installation and quick start
+## Install exact proposed stable source versions
 
-Requires R >= 4.1.0 and an available SQLite driver. These are synthetic
-data, included in the package; internet is not needed to execute the pipeline.
+Requires R >= 4.1.0. Use a separate R library and the already-tested ordinary source tarballs, not GitHub-install metadata that marks a candidate SHA. The [final source freeze](https://github.com/f-slg/fhircore/blob/qa/final-five-source-freeze-no-submission/docs/FINAL-FIVE-SOURCE-FREEZE.md) records provenance, per-tarball SHA-256, observed compatibility and a short-lived [GitHub Actions ZIP](https://github.com/f-slg/fhircore/actions/runs/52006642444/artifacts/17935057207) (expires January 9, 2027 at 21:03 UTC). It is not a release or CRAN submission; the repository and artifact are accessible to signed-in GitHub users. Rebuild from the exact public source commits when necessary, rather than a moving branch:
+
+| Package | Proposed version | Exact source |
+|---|---|---|
+| fhirviews | 0.6.0 | [364106e](https://github.com/f-slg/fhirviews/tree/364106e780db7719f5d8e84be09b21ceddd60be9) |
+| fhircore | 0.1.0 | [af19c2e](https://github.com/f-slg/fhircore/tree/af19c2e66c9910ada47d05b273dc464cea5b518f) |
+| fhirbuild | 0.2.0 | [5daf912](https://github.com/f-slg/fhirbuild/tree/5daf912fe55df48e7f20b7c8cda103540d83495c) |
+| fhiretl | 0.2.0 | [c646934](https://github.com/f-slg/fhiretl/tree/c64693403fb1b0ef24b8477452f0848738b9a37e) |
+| fhirstack | 0.1.0 | [ff680e2](https://github.com/f-slg/fhirstack/tree/ff680e2f21cb4a786686018bcb8afc6644953da2) |
+
+With the ZIP extracted into the current directory, first verify the SHA-256 values against the manifest. In R, install dependencies in an authorized library and install the source archives in order:
 
 ```r
-install.packages(c("pak", "RSQLite"))
-pak::pak("f-slg/fhiretl")
+install.packages(c("cli", "httr2", "jsonlite", "rlang", "V8",
+                   "digest", "DBI", "RSQLite"))
+archives <- c("fhirviews_0.6.0.tar.gz", "fhircore_0.1.0.tar.gz",
+              "fhirbuild_0.2.0.tar.gz", "fhiretl_0.2.0.tar.gz",
+              "fhirstack_0.1.0.tar.gz")
+for (f in archives) install.packages(f, repos = NULL, type = "source")
+stopifnot(packageVersion("fhiretl") == "0.2.0")
+fhirstack::stack_release_check(strict = TRUE, capabilities = TRUE,
+                              fhirviews_version = "0.6.0")
+```
 
+For manual rebuild: clone each repository, detach at the full commit in the table and run `R CMD build <checkout-directory>` followed by `R CMD INSTALL <archive>` in the same order. Building fhirviews vignettes also requires knitr, rmarkdown and Pandoc. A compiler/toolchain may be needed for dependencies on some systems. Driver packages and Java/server software are separately managed; no automatic driver, JAR, model archive or credential installation is performed. The exact frozen artifacts are from Linux R 4.6.2; a rebuild may have different archive hashes.
+
+The existing published-baseline contract uses fhirviews **0.5.1**. The corrective **0.6.0** version must be selected explicitly; the unchanged default fhirstack gate continues targeting 0.5.1. Both exact ordinary ETL release vectors passed the R5 model and R4 preview smoke; candidate SHA mode is separate. Neither version metadata nor Git provenance provides cryptographic installed-package attestation.
+
+## Quick start: two synthetic Patients, local analytics and replay
+
+This example follows the verified ordinary source R4 path. All resources are fictional. The only write is to an explicitly created in-memory SQLite database; no FHIR endpoint is called.
+
+```r
 library(fhiretl)
 con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-files <- system.file("extdata", "patients.ndjson", package = "fhiretl")
-view <- system.file("extdata", "patients-view.json", package = "fhiretl")
-first <- etl_run(files, view, con, "patients", batch_size = 2L)
-first$status                         # committed
-DBI::dbReadTable(con, "patients")     # 3 rows
-etl_checkpoint(con, "patients")     # metadata only
-etl_run(files, view, con, "patients", batch_size = 2L)$status  # unchanged
+path <- tempfile(fileext = ".ndjson")
+
+m <- fhirbuild::build_mapping("Patient", fields = c(id = "patient_id"))
+source <- fhirbuild::build_source(
+  data.frame(patient_id = c("release-demo-p1", "release-demo-p2")), m)
+graph <- fhirbuild::build_graph(list(patients = source))
+fhirbuild::build_write(graph, path)
+
+view <- system.file("extdata", "patient-id-view.json", package = "fhirstack",
+                    mustWork = TRUE)
+first <- etl_run(path, view, con, "patients", batch_size = 1L)
+first$status                             # "committed"
+DBI::dbReadTable(con, "patients")         # two synthetic IDs
+etl_checkpoint(con, "patients")         # current provenance
+etl_run(path, view, con, "patients", batch_size = 1L)$status # "unchanged"
+DBI::dbDisconnect(con)
+unlink(path)
+```
+
+An included independent demo also uses `system.file("extdata","patients.ndjson", package="fhiretl")` and `patients-view.json`. ViewDefinitions explicitly declare scalar primitive column types; evaluation is delegated to fhirviews, not rewritten by fhiretl.
+
+### Offline construction preview from a bounded source
+
+```r
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+DBI::dbWriteTable(con, "synthetic", data.frame(id = c("demo-a", "demo-b")))
+DBI::dbExecute(con, "PRAGMA query_only=ON")
+mapping <- fhirbuild::build_mapping("Patient", fields = c(id = "id"))
+q <- "SELECT id FROM synthetic ORDER BY id"
+plan <- etl_preview_fhir(con, q, mapping, max_rows = 2L) # dry-run
+out <- etl_preview_fhir(con, q, mapping, max_rows = 2L,
+                        dry_run = FALSE, include_bundle = TRUE)
+out$manifest$resources                 # 2
 DBI::dbDisconnect(con)
 ```
 
-The included `ViewDefinition` explicitly declares FHIR primitive types, e.g.
-`{"name":"birth_date","path":"birthDate","type":"date"}`. Nested select and
-filter semantics are delegated to fhirviews, but result columns must be scalar;
-this loader will not silently flatten collections.
+Only R4 (4.0.1) uses this generic mapped construction path; the output is a local graph/collection preview, not a remote transaction receipt.
 
-## Publication and recovery guarantees
+### Version-specific structural preview
 
-- Input identities are ordered SHA-256 hashes of local file bytes (compressed
-  bytes for gzip). The run identity includes the view hash, destination, versions
-  and batch size. Changing any of these makes a new snapshot.
-- Every nonblank NDJSON line must contain a JSON object with a scalar
-  resourceType. Top-level Bundles, arrays and strings are rejected before
-  evaluation. FHIR profile conformance is a separate validation concern.
-- The evaluator reads by bounded batches; validation preflight also streams
-  the input. SQLite stage creation, append, count reconciliation, publication,
-  and current checkpoint are performed in one database transaction.
-- Retry after failure with corrected or immutable inputs. No partial rows
-  are committed. A repeated identical active run returns `unchanged`.
-- A different managed snapshot requires `replace = TRUE`. An unmanaged table
-  is never silently overwritten. A missing or row-count/schema-inconsistent
-  managed table is rejected rather than silently repaired.
-- This is full-snapshot idempotence, **not resource-level deduplication or
-  incremental upsert**. Multiple rows for a resource can be valid ViewDefinition
-  output; no row keys or uniqueness are invented.
-- The current manifest records source hashes, view hash, resource type, column
-  types, counts, package/adapter versions and UTC commit time. It intentionally
-  contains neither source paths nor raw resources. Retain the exact view and
-  source files separately for reproducibility.
+`etl_preview_structural()` is a separate restricted synthetic Patient/Observation path for DSTU2 (1.0.2), STU3 (3.0.2), R4B (4.3.0), R5 (5.0.0) and experimental R6 snapshot (6.0.0-snapshot1), subject to exact local model bytes and shared build API. It is not a general converter, universal structural assembler, SQL-on-FHIR implementation for later releases, or clinical validator. DSTU1 and R4 use different routes.
 
-## Scope and safety
+For example, with previously verified extracted R5 StructureDefinition files at `model_r5`, use the explicit ordinary release vector:
 
-| Included | Not yet claimed |
-|---|---|
-| Local R4 NDJSON and .ndjson.gz | Bulk Data downloads, HTTP paging and incremental REST |
-| RSQLite, typed scalar output | PostgreSQL, DuckDB, Parquet and other adapters |
-| Full-snapshot atomic replacement | Incremental upserts and checkpoint offsets |
-| Rollback with a redacted error phase/block/line | Quarantine with record-level reconciliation |
-| Content hashes before and after processing | Immutable file snapshots and concurrent writers |
-| Schema and row-count reconciliation | Detection of arbitrary external modifications with unchanged counts |
+```r
+# model_r5 must be an authorized local directory, not a URL.
+versions <- c(fhirviews = "0.6.0", fhirbuild = "0.2.0", fhircore = "0.1.0")
+pin <- "sha256:f5f9b92e2c9556f82891795bf0d18b870019a4e296ea8b3d456efd440f95b2e1"
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+DBI::dbWriteTable(con, "demo",
+  data.frame(id = c("DEMO-P1", "DEMO-P2"), active_text = c("true", "false")))
+DBI::dbExecute(con, "PRAGMA query_only=ON")
+result <- etl_preview_structural(con,
+  "SELECT id, active_text FROM demo ORDER BY id",
+  resource = "Patient", fields = c(id = "id", active = "active_text"),
+  target_fhir_version = "5.0.0", model_directory = model_r5,
+  source_scope = "demo-release", engine_mode = "release",
+  expected_versions = versions, expected_model_manifest = pin,
+  dry_run = FALSE, include_resources = TRUE)
+result$manifest$resources # 2
+DBI::dbDisconnect(con)
+```
 
-Do not modify an fhiretl-managed table or the reserved checkpoint/stage names
-outside this package. Use immutable inputs and one dedicated SQLite connection
-with no active transaction. Do not pass a connection to sensitive databases
-unless you have authority to create or replace its tables. No remote server
-writes or credential acquisition are implemented.
+This R5 case and mismatched version/model/SHA refusals actually passed with both exact ordinary dependency lanes (see [ETL preflight](https://github.com/f-slg/fhiretl/actions/runs/52005368896)). Model files are not included in the package. The default candidate mode instead requires explicit matching engine/core SHA pins; do not mix the two contracts. Read the [exact model preparation and verification evidence](https://github.com/f-slg/fhircore/blob/qa/final-five-source-freeze-no-submission/docs/FINAL-FIVE-SOURCE-FREEZE.md).
 
-SQLite REAL is approximate for decimals. Partial dates and references remain
-strings, and no timestamp or unit conversions are inferred. A valid
-ViewDefinition and successful load are not evidence of clinical profile
-conformance, legal compliance, or release readiness.
+## Public API — proposed 0.2.0
 
-Treat extracted rows and databases as sensitive health information. Content
-hashes can also be sensitive; the manifest is not a public anonymization
-artifact. Do not commit real patient data, credentials, source extracts, or
-SQLite databases to the repository. Use the included synthetic fixture.
+| Function | Purpose | Default execution |
+|---|---|---|
+| `etl_run()` | R4 NDJSON/gzip → SQLite typed full snapshot | Local transaction |
+| `etl_checkpoint()` | Current table provenance and integrity metadata | Local read |
+| `etl_source_registry()` / `etl_source_plan()` | Static evidence-scoped planning/class inspection | No network/query |
+| `etl_stream_dbi()` | Reviewed bounded SELECT batches with explicit driver strategy | Dry-run |
+| `etl_preview_fhir()` | R4 DBI → offline mapped graph/collection | Dry-run |
+| `etl_preview_mongo()` | Projected Extended JSON → offline graph | Dry-run |
+| `etl_preview_structural()` | Exact model, restricted synthetic version-specific preview | Dry-run |
+| `etl_transaction_preview()` | Separate synthetic transaction review | Review only by default; fenced loopback mock only |
 
-## Verification strategy
+## Eight tested database-source configurations
 
-`tests/testthat` covers typed loads, idempotence, managed replacement, failures
-before and after staging, rollback, checkpoint consistency, malformed and
-non-resource JSON, gzip, empty inputs, and schema/identifier rejection. The
-workflow requests R release checks on Linux, Windows and macOS without
-uploading build artifacts. Results are evidence only after a run succeeds;
-no external pilot or independent benchmark has been completed for this preview.
+Evidence is for **specific synthetic fixture configurations** and exact runtime/dependency pins, not a guarantee for every database version, data type, driver or production workload. SQLite is the only tested analytics destination. Other engines below are **sources for local preview**, not writable destinations. The proposed 0.2.0 registry has 32 planned/evidence-scoped routes: 8 DB preview, 1 local NDJSON analytics, 23 planned. Later development adds separate file-preview routes; Firebird remains planned in the runtime registry.
 
-References: [FHIR R4](https://hl7.org/fhir/R4/) ·
-[SQL on FHIR](https://sql-on-fhir.org/) ·
-[FHIR Bulk Data](https://hl7.org/fhir/uv/bulkdata/)
+| Source | Exact tested route and scope | Evidence |
+|---|---|---|
+| SQLite | RSQLite, local typed source/atomic analytics, commit and unchanged replay | [Final ordinary chain](https://github.com/f-slg/fhircore/actions/runs/52006642444), [default regression](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
+| PostgreSQL | 16.8 / RPostgres 1.5.0, 2/3 fixture rows; bound filter, signed BIGINT/DECIMAL casts, UTC, null/identity refusal, strict wire/view/replay | [Latest heterogeneous CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
+| MySQL Community | 8.4.5 / RMariaDB 1.4.0, 2/3 rows; bound filter, unsigned BIGINT/DECIMAL lexical precision, UTC/null/refusals | [Latest heterogeneous CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
+| MongoDB | 7.0.16 / mongolite 4.1.0; explicit ObjectId/Decimal128/ISO UTC projection, null/missing/Double refusal, strict R4 replay | [Latest heterogeneous CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
+| MariaDB | 11.4.5 / RMariaDB 1.4.0; 2/3 rows, signed BIGINT/DECIMAL casts, UTC/null/refusal/replay | [Remaining engines CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
+| ClickHouse | 26.8.76.5 / official ODBC 1.7.0 + R odbc 1.7.2; 2/3 rows, static trusted SELECT only, UInt64/Decimal128 text, date, bounds, read-only role and recovery | [Remaining engines CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
+| H2 | Embedded in-memory 2.5.252, explicit `h2-rjdbc`, RJDBC 0.2-10, rJava 1.0-18, DBI 1.4.0, Temurin 21.0.9+10-LTS; text binds/projections, literal isolation and replay | [Remaining engines CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
+| DuckDB | R package 2.0.1; local DBI source query, explicit integer/decimal text projections, preview | [Source configuration CI](https://github.com/f-slg/fhiretl/actions/runs/51968403633) |
+
+The six heterogeneous routes rechecked on later experimental candidates used fhirviews `8c5f4805699398f66080965fe4de7cf87510d8de`, fhirbuild `5d9c4b6a7c03db4170782bd53c7e37a344498c77` and fhircore `af19c2e66c9910ada47d05b273dc464cea5b518f`; those results are not all tests of the final frozen ordinary tarballs. A prior [PostgreSQL 1k/10k synthetic benchmark](https://github.com/f-slg/fhiretl/actions/runs/51967780687) is separate, not a national-scale SLA. ClickHouse parameter binding is **not** verified; arbitrary or untrusted SQL is never a permitted use. No generic JDBC or ODBC claim follows from H2/ClickHouse.
+
+```r
+registry <- etl_source_registry()
+registry[, c("source", "status", "driver_route", "entrypoint", "evidence_url")]
+etl_source_plan("postgresql", require_verified = TRUE)
+etl_source_plan("oracle") # planned only, not an execution authorization
+```
+
+Oracle, Microsoft SQL Server, IBM Db2, SAP HANA, Snowflake, BigQuery, Redshift, Databricks, Spark, Trino, Presto, CouchDB, Cassandra, Redis, Neo4j, DynamoDB, Elasticsearch/OpenSearch and other listed routes are **not verified**. A connection class alone cannot identify a vendor or establish read-only access.
+
+### Later experimental work (not in proposed stable 0.2.0)
+
+- **CSV and Parquet:** [development file candidate](https://github.com/f-slg/fhiretl/tree/b07a3085ea22d09f749ba41f4b1524056eaba839) uses explicit local file paths, bounded size/rows/bytes, declared projections and rejects unsupported types/encodings rather than silently coercing. [Strict file CI](https://github.com/f-slg/fhiretl/actions/runs/51994783039) produced two synthetic R4 resources per format with exact text/replay, plus 18 explicit refusals (URL/glob, oversize, row/payload limit, wrong projection, duplicate header/identity, malformed/NUL/invalid UTF-8/null CSV, invalid/non-UTC datetime, floating/naive time/null/nested Parquet). Source-change reconciliation and redacted dry-run also passed. Not an arbitrary file, cloud warehouse, Arrow or production ingestion claim.
+- **Firebird:** [PR #23 exact runtime e6887ae](https://github.com/f-slg/fhiretl/tree/e6887ae79cb0c61951d625c92d1a5e0979b8cea8), [observed fixture-only evidence](https://github.com/f-slg/fhiretl/blob/docs/firebird-fixture-evidence/docs/FIREBIRD-FIXTURE-ADAPTER-OBSERVED.md). Explicit local fixture strategy, Firebird 5.0.4 / Jaybird 6.0.7 exact loaded JAR digest, fixed SELECT, one bounded scalar text parameter, at most two rows, read-only flag and designated synthetic reader. Two Observation resources retained lexical integer/decimal/date and source NULL; strict wire/local view/replay, eight refusals, denied INSERT, literal isolation and recovery passed [dedicated CI](https://github.com/f-slg/fhiretl/actions/runs/52004716720). **Not a general Firebird connector, not registry promotion, not part of stable source freeze.**
+
+## Precision, identity, transaction and safety
+
+- Local input identities are ordered **SHA-256 of source file bytes**, including compressed gzip bytes. Literal NDJSON object lines are checked against the known 143 R4 row-resource types; reject raw NUL, duplicate JSON keys, malformed/unknown/abstract and special payloads. Bundle, Binary and Parameters have distinct constraints, not invented row mappings.
+- Typed scalar output; the evaluator may legitimately produce more than one row per resource. No invented resource deduplication, patient matching or incremental upsert. Managed SQLite full snapshots reconcile counts, schema, typed row multiset digest and source/view hashes; atomic transaction commits table plus checkpoint. Unmanaged tables are not overwritten. A different managed snapshot requires explicit replacement; failures roll back. Existing rows must not be modified by outside writers.
+- Precision is explicit: cast high-range integers, fixed-point DECIMAL and dates to reviewed textual forms at source when exact lexical data matters. SQLite REAL is binary64, not exact decimal arithmetic. Mongo projections reject unsupported BSON types (including bare Double and Int64), nesting and unsupported wrapper shapes; a wrapper-shaped literal document may still be ambiguous, and canonical BSON type provenance is not guaranteed.
+- Reviewed SELECT, caller-managed read-only role, stable ordering and consistent source snapshot are prerequisites. Use driver-specific bound parameters where tested; static ClickHouse query only. Preview limits cover **received** field/document/batch/total payload after driver fetch before retaining it, not driver prefetch/heap, full runtime memory or an end-to-end SLA. Dry-run may inspect metadata but does not submit a data query.
+- Preview manifests are content/identity/projection hashes and provenance; replay is not a durable server cursor, proof of remote delivery or automatic patient de-duplication. Protect hashes as sensitive information.
+- Destination experiments are separate. The transaction review has synthetic fixture fences and no general remote writes. The [disposable HAPI surveillance cohort](https://github.com/f-slg/fhiretl/actions/runs/51974335800) verified synthetic graph roundtrip and cohort counting; the [independent closed graph check](https://github.com/f-slg/fhircore/actions/runs/52003213281) resolved all eight references in an exact generated collection Bundle with zero errors and twelve warnings. This is not clinical or production certification. Do not treat the absence of a recorded dose as confirmed non-vaccination; a synthetic notification is not incidence or diagnosis.
+
+Do not use real patient data, credentials or sources without authorization. Never commit PHI, secret material, real source extracts, SQLite databases or licensed terminology libraries. fhiretl does not download terminology packages or bundle licensed clinical terminology libraries. Use local exact official model files and appropriate licensed/authorized terminology under your organization's governance. Obtain independent profile, vocabulary, reference graph, privacy, security, deployment and operational acceptance testing before use in an institution. No generic production FHIR server/client authorization, regional profile or Ecuadorian legal compliance is asserted.
+
+## Verification and release preparation
+
+- [Stable dual-lane ETL preflight](https://github.com/f-slg/fhiretl/actions/runs/52005368896): exact ordinary 0.5.1 and 0.6.0 dependency lanes, actual two-Patient R4/R5 previews, version/model/SHA refusal and identical replay. Linux `R CMD check --as-cran --no-manual`: 0 errors, 0 warnings, 1 note (offline clock).
+- [Final family coexistence](https://github.com/f-slg/fhirstack/actions/runs/52006110891) and [final five source freeze](https://github.com/f-slg/fhircore/actions/runs/52006642444): all exact stable source installs, explicit corrective version/API gate and R4/R5 synthetic smoke. No full platform/check matrix rerun in the freeze.
+- [Observed diagnostic inventory](https://github.com/f-slg/fhircore/blob/qa/official-validator-r4-all-146/docs/OFFICIAL-VALIDATOR-R4-ALL-146.md): independent HL7 validator 7.0.11 offline, 146 exact HAPI union fixture types; 59 zero fatal/error, 87 with errors, warnings retained. This is a coverage/diagnostic experiment, not evidence that all types are conformant.
+
+The proposed packages are frozen for review, not submitted or accepted. Formal CRAN submission, release tags, final incoming checks and trademark/name permission remain separate steps. Earlier test evidence applies to its exact commit and runtime only.
+
+## Standards and license
+
+[HL7 FHIR R4](https://hl7.org/fhir/R4/) · [FHIR releases](https://hl7.org/fhir/directory.html) · [SQL on FHIR](https://sql-on-fhir.org/) · [DBI](https://dbi.r-dbi.org/) · [HL7 FHIR licensing and trademarks](https://hl7.org/fhir/R4/license.html)
+
+Project code: [MIT](LICENSE.md); upstream standards, drivers and terminology retain their own licenses and attribution. HL7 and FHIR are registered trademarks of Health Level Seven International. Their use here identifies the technical specification, not organizational affiliation or endorsement; no trademark permission or naming approval is asserted.
 
 Author: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522)

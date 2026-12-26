@@ -1,80 +1,134 @@
 # fhiretl
 
-**Flujos de datos FHIR transaccionales y reproducibles en R.**
+**Flujos FHIR transaccionales y reproducibles en R: extracción acotada, construcción local y analítica.**
 
-[English](README.md) · [Hoja de ruta](ROADMAP.md) · [Seguridad](SECURITY.md)
+[English](README.md) · [Hoja de ruta](ROADMAP.md) · [Seguridad](SECURITY.md) · [Licencia MIT](LICENSE.md)
 
-**Versión de desarrollo 0.0.0.9000.** Aún no publicada en CRAN ni validada para
-uso clínico en producción.
+> **Estado: propuesta estable 0.2.0 preparada, no enviada.** La rama principal sigue siendo la implementación inicial 0.0.0.9000. Las capacidades descritas a continuación corresponden a candidatos identificados por SHA, no a una instalación sin fijar versión desde main. No se ha publicado ni enviado a CRAN, ni se afirma certificación clínica, institucional o respaldo de HL7.
 
-## Propósito
+## Arquitectura de la familia
 
-fhiretl organiza la extracción, transformación y carga alrededor de
-ViewDefinitions portables (SQL on FHIR). No duplica FHIRPath: reutiliza la API
-pública de [fhirviews](https://github.com/f-slg/fhirviews) >= 0.5.1. La
-construcción de recursos será responsabilidad de fhirbuild, proyecto
-complementario que no es una dependencia de esta versión.
+| Paquete | Función |
+|---|---|
+| [fhircore](https://github.com/f-slg/fhircore) | Metadatos exactos de modelos, identidad, referencias y registro de pérdidas |
+| [fhirbuild](https://github.com/f-slg/fhirbuild) | Construcción explícita de recursos y grafos locales |
+| [fhirviews](https://github.com/f-slg/fhirviews) | FHIRPath, vistas SQL on FHIR y cliente FHIR |
+| **fhiretl** | Lecturas acotadas, previsualización, análisis transaccional, procedencia y reconciliación |
+| [fhirstack](https://github.com/f-slg/fhirstack) | Verificación explícita de versiones e integración sintética |
 
 ```mermaid
 flowchart LR
-    A["NDJSON local R4"] --> B["Validación de entrada + SHA-256"]
-    C["ViewDefinition tipada"] --> D["Evaluación estricta por bloques"]
-    B --> D
-    D --> E["Tabla temporal SQLite"]
-    E --> F["Reconciliación y publicación atómica"]
-    F --> G["Tabla + checkpoint"]
+  A["Fuentes DBI / documentos"] --> B["Lectura y proyección explícitas"]
+  B --> C["fhirbuild: grafo local"]
+  M["fhircore: modelo fijado"] --> C
+  C --> D["Vista previa + manifiesto"]
+  E["NDJSON R4 local / gzip"] --> F["fhirviews: ViewDefinition tipada"]
+  F --> G["SQLite: staging + huella"]
+  G --> H["Publicación atómica"]
+  H --> I["Tabla + checkpoint"]
 ```
 
-## Inicio rápido
+## Instalación de la propuesta estable exacta
+
+R >= 4.1.0. Utilice una biblioteca separada y las fuentes ordinarias de los cinco paquetes, sin metadatos de instalación candidata Git SHA. Consulte el [manifiesto final](https://github.com/f-slg/fhircore/blob/qa/final-five-source-freeze-no-submission/docs/FINAL-FIVE-SOURCE-FREEZE.md) y el [archivo temporal de Actions](https://github.com/f-slg/fhircore/actions/runs/52006642444/artifacts/17935057207), que contiene únicamente cinco tarballs públicos y sus huellas SHA-256 (vence el 9 de enero de 2027 a las 16:03 hora Ecuador; requiere acceso autenticado a GitHub). No es una publicación.
+
+| Paquete | Versión propuesta | Fuente exacta |
+|---|---|---|
+| fhirviews | 0.6.0 | [364106e](https://github.com/f-slg/fhirviews/tree/364106e780db7719f5d8e84be09b21ceddd60be9) |
+| fhircore | 0.1.0 | [af19c2e](https://github.com/f-slg/fhircore/tree/af19c2e66c9910ada47d05b273dc464cea5b518f) |
+| fhirbuild | 0.2.0 | [5daf912](https://github.com/f-slg/fhirbuild/tree/5daf912fe55df48e7f20b7c8cda103540d83495c) |
+| fhiretl | 0.2.0 | [c646934](https://github.com/f-slg/fhiretl/tree/c64693403fb1b0ef24b8477452f0848738b9a37e) |
+| fhirstack | 0.1.0 | [ff680e2](https://github.com/f-slg/fhirstack/tree/ff680e2f21cb4a786686018bcb8afc6644953da2) |
+
+Descomprima y compruebe las huellas según el manifiesto antes de instalar. En R:
 
 ```r
-install.packages(c("pak", "RSQLite"))
-pak::pak("f-slg/fhiretl")
-library(fhiretl)
-con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-archivo <- system.file("extdata", "patients.ndjson", package = "fhiretl")
-vista <- system.file("extdata", "patients-view.json", package = "fhiretl")
-etl_run(archivo, vista, con, "pacientes", batch_size = 2L)
-DBI::dbReadTable(con, "pacientes")
-etl_checkpoint(con, "pacientes")
-etl_run(archivo, vista, con, "pacientes", batch_size = 2L)$status # unchanged
-DBI::dbDisconnect(con)
+install.packages(c("cli", "httr2", "jsonlite", "rlang", "V8",
+                   "digest", "DBI", "RSQLite"))
+archivos <- c("fhirviews_0.6.0.tar.gz", "fhircore_0.1.0.tar.gz",
+              "fhirbuild_0.2.0.tar.gz", "fhiretl_0.2.0.tar.gz",
+              "fhirstack_0.1.0.tar.gz")
+for (f in archivos) install.packages(f, repos = NULL, type = "source")
+fhirstack::stack_release_check(strict = TRUE, capabilities = TRUE,
+                              fhirviews_version = "0.6.0")
 ```
 
-Se publican datos sintéticos en una tabla SQLite. Cada columna de la vista
-necesita un tipo primitivo escalar. La entrada se procesa por lotes; se
-comprueban objetos JSON y huellas SHA-256, y se reconcilian recursos y filas.
-La tabla y su manifiesto se confirman en la misma transacción. Un fallo
-revierte todo; la repetición idéntica no duplica filas. Una instantánea
-distinta requiere `replace = TRUE` y el destino debe estar gestionado por
-fhiretl. No se sobrescriben tablas externas.
+Si el archivo ha vencido, clone los repositorios y reconstruya cada fuente mediante `R CMD build` y `R CMD INSTALL` en el orden anterior, usando los SHA completos de la tabla. Para las viñetas de fhirviews se necesitan también knitr, rmarkdown y Pandoc. Una recompilación puede generar hashes distintos. Las instalaciones no descargan automáticamente drivers, JAR, modelos ni credenciales.
 
-La identidad conserva hashes de los archivos en su orden original, de la
-vista, versiones y tamaño de lote. El manifiesto actual no contiene rutas ni
-recursos, pero sus huellas también pueden ser sensibles. Conserva las fuentes
-y definiciones de forma autorizada.
+La compatibilidad ordinaria publicada de referencia continúa siendo fhirviews **0.5.1**; la correctiva propuesta **0.6.0** se selecciona explícitamente. El modo predeterminado de fhirstack no se cambia silenciosamente. Se verificaron ambos conjuntos exactos en fhiretl; los metadatos de versión no son una atestación criptográfica del contenido instalado.
 
-## Alcance y límites
+## Ejemplo: dos Patient ficticios y analítica local R4
 
-- NDJSON local y gzip; SQLite; columnas primitivas; instantáneas completas.
-- No hay aún ingesta Bulk Data o REST, escrituras remotas, recuperación de
-  offsets, upserts incrementales, cuarentena por fila ni otros destinos.
-- El motor rechaza valores no compatibles con el contrato; no sustituye
-  validación de perfiles clínicos o terminológica. Se rechazan Bundle,
-  arrays y cadenas como entradas de una línea.
-- No se deduplican recursos arbitrariamente: una vista puede generar varias
-  filas legítimas. Decimal en SQLite REAL es aproximado; fechas parciales
-  permanecen como texto.
-- Usa una conexión SQLite dedicada y entradas inmutables durante la carga.
-  No modifiques tablas administradas externamente. La comprobación de
-  integridad compara esquema y conteo, no todas las posibles mutaciones.
-- No guardes información clínica, secretos ni bases en GitHub. Utiliza los
-  datos ficticios incluidos.
+```r
+library(fhiretl)
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+archivo <- tempfile(fileext = ".ndjson")
+m <- fhirbuild::build_mapping("Patient", fields = c(id = "patient_id"))
+origen <- fhirbuild::build_source(
+  data.frame(patient_id = c("release-demo-p1", "release-demo-p2")), m)
+grafo <- fhirbuild::build_graph(list(patients = origen))
+fhirbuild::build_write(grafo, archivo)
 
-La matriz de CI comprueba R en Linux, Windows y macOS y evita subir
-artefactos de compilación. Las pruebas son evidencia una vez ejecutadas con
-éxito; no equivalen a un piloto externo ni a certificación.
+vista <- system.file("extdata", "patient-id-view.json", package = "fhirstack",
+                     mustWork = TRUE)
+etl_run(archivo, vista, con, "patients", batch_size = 1L)$status # committed
+DBI::dbReadTable(con, "patients") # dos filas
+etl_checkpoint(con, "patients")
+etl_run(archivo, vista, con, "patients", batch_size = 1L)$status # unchanged
+DBI::dbDisconnect(con)
+unlink(archivo)
+```
 
-Referencias: [FHIR R4](https://hl7.org/fhir/R4/) · [SQL on FHIR](https://sql-on-fhir.org/) · [Bulk Data](https://hl7.org/fhir/uv/bulkdata/).
+Este flujo sintético está comprobado en la [cadena ordinaria final](https://github.com/f-slg/fhircore/actions/runs/52006642444). Se confirma la tabla y su checkpoint en una sola transacción. Una repetición idéntica no duplica filas. No se escribe en un servidor FHIR.
+
+### API propuesta estable
+
+- `etl_run()` y `etl_checkpoint()`: instantáneas completas NDJSON/gzip R4 → SQLite y procedencia.
+- `etl_source_registry()` y `etl_source_plan()`: planificación estática por evidencia, sin conexión ni consulta.
+- `etl_stream_dbi()`, `etl_preview_fhir()` y `etl_preview_mongo()`: lectura revisada acotada y grafo local R4. Por defecto, simulación sin consulta de los datos.
+- `etl_preview_structural()`: subconjunto sintético explícito Patient/Observation con modelo exacto local (DSTU2, STU3, R4B, R5 y R6 snapshot experimental); no convierte versiones semánticamente ni valida perfiles. R4 usa una vía distinta. Consulte el [ejemplo R5 completo en inglés](README.md#version-specific-structural-preview).
+- `etl_transaction_preview()`: revisión de transacción sintética; ejecución restringida a una prueba de loopback, no a destinos reales.
+
+Los dos carriles ordinarios (0.5.1 y 0.6.0) fueron comprobados mediante dos Patient R5, modelo fijado, repetición idéntica, rechazo de versiones/SHA/modelo incorrectos y casos separados R4. [CI del ETL](https://github.com/f-slg/fhiretl/actions/runs/52005368896): Linux, 0 errores, 0 advertencias, 1 nota de reloj sin red en `R CMD check --as-cran --no-manual`. No es aceptación de CRAN.
+
+## Ocho configuraciones de fuentes de base de datos probadas
+
+Las pruebas son de configuraciones y fixtures concretos, no garantía genérica de un motor ni de todas las características del driver. SQLite es el único destino analítico probado; las demás son fuentes para previsualización local. Las seis pruebas heterogéneas más recientes se hicieron en candidatos de desarrollo concretos fhirviews 8c5f480, fhirbuild 5d9c4b y fhircore af19c2e; no se repitieron todas con los tarballs finales.
+
+| Fuente | Configuración / alcance real | Evidencia |
+|---|---|---|
+| SQLite | RSQLite, fuente local, transacción analítica y repetición | [Cadena final](https://github.com/f-slg/fhircore/actions/runs/52006642444) |
+| PostgreSQL | 16.8 + RPostgres 1.5.0, filtro enlazado, BIGINT/DECIMAL texto, UTC, nulos y repetición | [CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
+| MySQL Community | 8.4.5 + RMariaDB 1.4.0, BIGINT sin signo/DECIMAL texto, UTC, rechazos | [CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
+| MongoDB | 7.0.16 + mongolite 4.1.0, ObjectId/Decimal128 y fecha UTC; rechazo de Double/nulos/faltantes | [CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
+| MariaDB | 11.4.5 + RMariaDB 1.4.0, BIGINT/DECIMAL texto, UTC y repetición | [CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
+| ClickHouse | 26.8.76.5, ODBC oficial 1.7.0/R odbc 1.7.2; SELECT estático revisado, UInt64/Decimal128; enlace de parámetros no verificado | [CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
+| H2 | 2.5.252 embebido en memoria, estrategia explícita h2-rjdbc, RJDBC 0.2-10/rJava 1.0-18/DBI 1.4.0/Java 21.0.9+10 | [CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
+| DuckDB | R 2.0.1, consulta local con proyecciones explícitas de precisión | [CI](https://github.com/f-slg/fhiretl/actions/runs/51968403633) |
+
+`etl_source_registry()` de la propuesta estable registra 32 rutas: 8 DB con evidencia, 1 analítica NDJSON y 23 previstas. Oracle, SQL Server, IBM Db2, SAP HANA, Snowflake, BigQuery, Spark, Databricks, Redshift, Trino, Presto, Redis, Neo4j, Cassandra y otros motores planificados **no están verificados**. No inferir compatibilidad general ODBC/JDBC. El registro no conecta ni obtiene credenciales y no constituye autorización.
+
+### Experimentos posteriores, fuera de la versión estable congelada
+
+- **CSV y Parquet:** [candidato de desarrollo](https://github.com/f-slg/fhiretl/tree/b07a3085ea22d09f749ba41f4b1524056eaba839); dos recursos sintéticos R4 por formato, texto exacto, repetición y [18 rechazos](https://github.com/f-slg/fhiretl/actions/runs/51994783039) de URL/glob, tamaño/filas/payload, proyecciones, duplicados, bytes NUL/UTF-8, nulos, fechas no admitidas, tipos flotantes/anidados. No es un conector genérico de archivos ni almacenes en la nube.
+- **Firebird:** [PR #23](https://github.com/f-slg/fhiretl/pull/23), implementación exacta e6887ae y [evidencia](https://github.com/f-slg/fhiretl/blob/docs/firebird-fixture-evidence/docs/FIREBIRD-FIXTURE-ADAPTER-OBSERVED.md). Exclusivamente fixture local Firebird 5.0.4/Jaybird 6.0.7, estrategia restringida, SHA del JAR realmente cargado, SELECT fijo, un parámetro textual y máximo dos filas, usuario sintético de lectura. Dos Observation con BIGINT/DECIMAL/DATE/NULL de origen, vista local y repetición, ocho rechazos, INSERT denegado y recuperación. [CI dedicado](https://github.com/f-slg/fhiretl/actions/runs/52004716720). **No es un conector Firebird general, no promocionado en el registro ni incluido en la congelación estable.**
+
+## Seguridad, precisión y límites
+
+- NDJSON literal de recursos conocidos R4 (143 tipos de fila); rechazo de NUL, claves JSON duplicadas, JSON inválido, tipos desconocidos/abstractos y Bundle/Binary/Parameters, que requieren rutas especiales. No se inventa deduplicación clínica ni upsert incremental.
+- Lecturas en conexión propia, autorizada, de solo lectura, SQL revisado y parámetros enlazados cuando el driver está probado. Orden determinista, fuente consistente e inmutable; los límites de campo/documento/lote/total se aplican después de recuperar el lote, no limitan la memoria del driver.
+- BIGINT y DECIMAL deben proyectarse explícitamente como texto si se necesita precisión léxica. SQLite REAL es binary64 aproximado. No inferir unidades, fechas faltantes o nulos. Las formas de BSON proyectadas no prueban por sí solas procedencia canónica.
+- Publicación local atómica, digest multiconjunto tipado, revisión de esquema/conteo y huella de entrada. Cambiar instantánea gestionada requiere reemplazo explícito. No modificar tablas administradas fuera del paquete.
+- Manifiestos y huellas pueden ser sensibles; no son anonimización. No subir datos clínicos, credenciales, extractos/bases reales ni terminología clínica licenciada. fhiretl no descarga paquetes de terminología ni redistribuye bibliotecas terminológicas clínicas licenciadas.
+
+Las pruebas con datos ficticios no constituyen validación clínica ni autorización institucional. [Experimento offline HL7 Validator R4](https://github.com/f-slg/fhircore/blob/qa/official-validator-r4-all-146/docs/OFFICIAL-VALIDATOR-R4-ALL-146.md): 146 fixtures, 59 sin errores fatales/error, 87 con errores; advertencias conservadas. [Grafo sintético cerrado](https://github.com/f-slg/fhircore/actions/runs/52003213281): ocho referencias resueltas, cero errores y doce advertencias. Es evidencia limitada de un grafo y contexto concretos, no convalidación de los modelos completos. Para producción se requieren validación independiente de perfiles, terminologías, seguridad, privacidad, interoperabilidad y aceptación institucional.
+
+## Preparación y licencias
+
+[Congelación final de cinco fuentes](https://github.com/f-slg/fhircore/actions/runs/52006642444): las cinco compiladas y auditadas, instalaciones ordinarias y verificación explícita de gate correctivo y casos sintéticos R4/R5. No se repitió toda la matriz de checks/plataformas en este congelamiento. Quedan separados la aceptación formal, el envío a CRAN, los tags/releases, los checks remotos y cualquier autorización de marca/nombre.
+
+Fuentes oficiales: [FHIR R4](https://hl7.org/fhir/R4/) · [Versiones FHIR](https://hl7.org/fhir/directory.html) · [SQL on FHIR](https://sql-on-fhir.org/) · [DBI](https://dbi.r-dbi.org/) · [Licencia y marca FHIR](https://hl7.org/fhir/R4/license.html)
+
+Código MIT; los estándares, drivers y terminologías de terceros mantienen sus licencias. HL7 y FHIR son marcas registradas de Health Level Seven International; su mención identifica la especificación técnica, no afiliación ni respaldo. No se afirma permiso de marca o aprobación del nombre.
 
 Autor: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522).
