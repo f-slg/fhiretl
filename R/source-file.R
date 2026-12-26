@@ -5,7 +5,7 @@
     .abort_etl("file", "Use a positive physical file byte limit at most 64 MiB.")
   unsafe <- function(x) any(vapply(c("*","?","[","]","{","}","\\n","\\r"), function(y)
     grepl(y,x,fixed=TRUE),logical(1))) || grepl("[[:cntrl:]]",x) ||
-    grepl("^[[:alpha:]][[:alnum:]+.-]*:",x) && !grepl("^[A-Za-z]:[/\\\\]",x) ||
+    grepl("^[[:alpha:]][[:alnum:]+.-]*:",x) && !grepl("^[A-Za-z]:/",gsub(intToUtf8(92),"/",x,fixed=TRUE)) ||
     startsWith(x,"//") || startsWith(x,"\\\\\\\\")
   if (!is.character(path) || length(path)!=1L || is.na(path) || !nzchar(path) ||
       unsafe(path) || !grepl("\\.(csv|parquet)$",path,ignore.case=TRUE) ||
