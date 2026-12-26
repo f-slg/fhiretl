@@ -1,0 +1,159 @@
+name: Latest remaining existing DB configurations QA
+on:
+  push:
+    branches: ['qa/remaining-engines-latest-candidate']
+    paths: ['.github/workflows/remaining-latest.yaml','tests/integration/*-latest.R']
+permissions:
+  contents: read
+env:
+  FHIRETL_EXPECT_FHIRCORE_SHA: 'af19c2e66c9910ada47d05b273dc464cea5b518f'
+  FHIRETL_EXPECT_FHIRBUILD_SHA: '5d9c4b6a7c03db4170782bd53c7e37a344498c77'
+  FHIRETL_EXPECT_FHIRVIEWS_SHA: '8c5f4805699398f66080965fe4de7cf87510d8de'
+jobs:
+  mariadb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FHIRETL_QA_ENGINE: mariadb
+      FHIRETL_MARIADB_TEST: '1'
+    services:
+      maria:
+        image: mariadb:11.4.5@sha256:49117dcc565cf51aa57ac5fca59ab31213402ff0eae6ffc13c46a37b938f7e4b
+        env:
+          MARIADB_ROOT_PASSWORD: synthetic-root
+          MARIADB_DATABASE: fixture
+          MARIADB_USER: fixture
+          MARIADB_PASSWORD: synthetic-only
+        ports:
+          - '127.0.0.1:3307:3306'
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact candidate
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: source("tests/integration/install-remaining-latest.R")
+      - name: Reconfirm actual synthetic MariaDB source
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/mariadb-latest.R
+  clickhouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      FHIRETL_QA_ENGINE: clickhouse
+      FHIRETL_CLICKHOUSE_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start disposable pinned ClickHouse server and prepare read-only role
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=clickhouse/clickhouse-server
+          # Full linux/amd64 manifest digest verified in the initial CI run
+          # for the official 26.8.76.5 release; no mutable tag at execution.
+          digest=sha256:29a2d71d76dd570e9639b29ff2bbc7320525a526147d7d256bc9d4436306d0fe
+          echo "ClickHouse linux/amd64 image: $repo@$digest"
+          docker pull "$repo@$digest"
+          docker run -d --name fhiretl-clickhouse --memory 3g --cpus 2 \
+            --ulimit nofile=262144:262144 -p 127.0.0.1:18123:8123 \
+            -e CLICKHOUSE_USER=fixture_admin -e CLICKHOUSE_PASSWORD=synthetic-admin-only \
+            -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 "$repo@$digest"
+          ready=0
+          for i in {1..60}; do
+            if docker exec fhiretl-clickhouse clickhouse-client --user fixture_admin --password synthetic-admin-only --query "SELECT 1" >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker exec -i fhiretl-clickhouse clickhouse-client --user fixture_admin --password synthetic-admin-only --multiquery < tests/integration/clickhouse-fixture.sql
+      - name: Install unixODBC plus exact official ClickHouse Unicode driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unixodbc unixodbc-dev unzip
+          cd "$RUNNER_TEMP"
+          archive=clickhouse-odbc-linux-Clang-UnixODBC-Release.zip
+          curl --fail --silent --show-error --location --retry 2 "https://github.com/ClickHouse/clickhouse-odbc/releases/download/v1.7.0/$archive" -o "$archive"
+          echo "7cbabbb06e8956d7de4223074d7ba7d84731383192a3507ea76db259df5fea82  $archive" | sha256sum -c -
+          unzip -q "$archive"
+          sha256sum -c clickhouse-odbc-1.7.0-Linux.tar.gz.sha256
+          mkdir -p ch_odbc
+          tar -xzf clickhouse-odbc-1.7.0-Linux.tar.gz -C ch_odbc --strip-components=1
+          driver="$RUNNER_TEMP/ch_odbc/lib/libclickhouseodbcw.so"
+          test -f "$driver"
+          echo "FHIRETL_CLICKHOUSE_DRIVER=$driver" >> "$GITHUB_ENV"
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact ecosystem candidate dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: source("tests/integration/install-remaining-latest.R")
+      - name: Verify exact source lexical types and R4 preview
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/clickhouse-latest.R
+      - name: Remove isolated fixture
+        if: always()
+        run: docker rm -f fhiretl-clickhouse || true
+  h2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      FHIRETL_QA_ENGINE: h2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Configure R against pinned JDK
+        shell: bash
+        run: sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+      - name: Install exact prior JDBC driver and latest candidate chain
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: source("tests/integration/install-remaining-latest.R")
+      - name: Install unchanged ETL runtime
+        run: R CMD INSTALL .
+      - name: Verify official Maven jar bytes and test local H2
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version 2>&1 | tee "$RUNNER_TEMP/h2-java-version.txt"
+          grep -F '21.0.9+10' "$RUNNER_TEMP/h2-java-version.txt"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          jar="$work/h2-2.5.252.jar"
+          url="https://repo.maven.apache.org/maven2/com/h2database/h2/2.5.252/h2-2.5.252.jar"
+          # Actual digest from H2 vendor release metadata, not an invented hash.
+          sha=90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20
+          if curl --fail --silent --show-error --proto '=https' --max-time 120 --max-filesize 10000000 --output "$jar" "$url"; then
+            echo "H2 jar source: official Maven Central"
+          else
+            echo "Maven download unavailable; use exact vendor release asset with same recorded SHA-256"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 4 --max-time 120 --max-filesize 10000000 --output "$jar" "https://github.com/h2database/h2database/releases/download/version-2.5.252/h2-2.5.252.jar"
+          fi
+          printf '%s  %s\n' "$sha" "$jar" | sha256sum --check -
+          FHIRETL_H2_TEST=1 H2_JAR="$jar" H2_EXPECTED_SHA="$sha" Rscript tests/integration/h2-latest.R
