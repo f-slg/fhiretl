@@ -232,3 +232,8 @@ A separate CI-only lane exercises two generated linked R4 resources through the
 pinned fhirbuild/fhirviews APIs, an isolated digest-pinned HAPI container, and
 local fhiretl analytics. It does not enable live destination execution;
 see [ADR 0007](docs/adr/0007-disposable-hapi.md) and CI for actual outcomes.
+
+A second isolated HAPI experiment uses a small synthetic epidemiological signal
+and fictional immunization cohort. It distinguishes completed/not-done/no record
+and validates linked resource readback without claiming epidemiological case or
+clinical profile conformance. See [ADR 0008](docs/adr/0008-surveillance-cohort.md).
