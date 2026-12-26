@@ -3,7 +3,7 @@
 **Flujos FHIR transaccionales de análisis y construcción offline en R.**
 [English](README.md) · [Hoja de ruta](ROADMAP.md) · [Seguridad](SECURITY.md)
 
-**Candidato de desarrollo 0.1.0.9000**. No es una versión publicada en CRAN,
+**Candidato de desarrollo 0.2.0.9000**. No es una versión publicada en CRAN,
 ni un producto clínicamente certificado ni listo para producción.
 Reutiliza fhirviews para ViewDefinitions/FHIRPath/cliente FHIR y fhirbuild
 para grafos explícitos de recursos; fhiretl orquesta las fuentes,
@@ -115,3 +115,7 @@ explícito, no clínica. Ver [ADR 0014](docs/adr/0014-versioned-structural-previ
 La extensión sintética estructural añade DSTU2 1.0.2, STU3 3.0.2 y R6
 6.0.0-snapshot1 experimental, sólo Patient/Observation con campos acotados.
 DSTU1 no es destino de construcción ETL; no se atribuye cobertura integral.
+
+## Candidato unificado
+
+R4: 143 tipos ordinarios (id/versión y replay); contenedores especiales separados. DSTU2, STU3, R4B, R5 y R6 snapshot: sólo Patient/Observation sintéticos con campos acotados. DSTU1 rechazado. [Matriz de versiones y evidencia](docs/unified-candidate.md).

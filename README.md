@@ -3,7 +3,7 @@
 **Transactional FHIR analytics and offline construction pipelines for R.**
 [Español](README.es.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
 
-**Development candidate 0.1.0.9000** (not a release, not submitted to CRAN).
+**Development candidate 0.2.0.9000** (not a release, not submitted to CRAN).
 No production deployment or clinical/profile certification is claimed.
 
 ## Architecture
@@ -340,3 +340,18 @@ The version-specific structural experiment additionally targets DSTU2 1.0.2,
 STU3 3.0.2 and experimental R6 6.0.0-snapshot1 for restricted synthetic
 Patient/Observation fields. See [ADR 0015](docs/adr/0015-legacy-structural-preview.md).
 DSTU1 remains inspector-only, not an ETL structural construction target.
+
+## Unified development candidate: release coverage
+
+| FHIR release | Exact release | Verified ETL scope |
+|---|---|---|
+| DSTU1 | 0.0.82 | Refused by ETL construction; inspector only in fhircore |
+| DSTU2 | 1.0.2 | Limited offline structural Patient/Observation sample |
+| STU3 | 3.0.2 | Limited offline structural Patient/Observation sample |
+| R4 | 4.0.1 | 143 ordinary resource types: common id/version projection and SQLite replay; Bundle/Binary/Parameters explicitly separate |
+| R4B | 4.3.0 | Limited offline structural Patient/Observation sample |
+| R5 | 5.0.0 | Limited offline structural Patient/Observation sample |
+| R6 | 6.0.0-snapshot1 | Experimental ballot snapshot, limited offline structural Patient/Observation sample |
+
+No cross-release conversion or clinical profile validation is implied.
+The prior experiment results are indexed in [candidate evidence](docs/unified-candidate.md).

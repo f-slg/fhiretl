@@ -1,0 +1,99 @@
+name: Unified candidate preflight and R4 regressions
+on:
+  push:
+    branches: ['candidate/0.2.0-unified']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    strategy:
+      fail-fast: false
+      matrix:
+        dependency: [staged]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      R_KEEP_PKG_SOURCE: "yes"
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3"
+      FHIRETL_EXPECT_FHIRCORE_SHA: "05c2a73b8d82678a2fbaabf9ca66baee63d4e351"
+      FHIRETL_ALL_R4_TEST: "1"
+      _R_CHECK_CRAN_INCOMING_REMOTE_: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Configure Java for optional R dependencies (no H2 jar or integration)
+        shell: bash
+        run: sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+      - name: Install declared package dependencies only
+        env:
+          GITHUB_PAT: ${{ github.token }}
+          MODE: ${{ matrix.dependency }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "rcmdcheck", "DBI", "digest", "jsonlite",
+                             "RSQLite", "mongolite", "httr2", "rJava", "RJDBC",
+                             "xml2", "testthat"))
+          if (Sys.getenv("MODE") == "staged") {
+            pins <- c(fhirviews = "672ada20e29a878cd34ea05a5efcc4d6674c1f09",
+                      fhircore = "05c2a73b8d82678a2fbaabf9ca66baee63d4e351",
+                      fhirbuild = "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3")
+            for (pkg in names(pins)) {
+              remotes::install_github(paste0("f-slg/", pkg), ref = pins[[pkg]],
+                dependencies = NA, upgrade = "never", build_vignettes = FALSE,
+                auth_token = Sys.getenv("GITHUB_PAT"))
+              stopifnot(identical(utils::packageDescription(pkg)$RemoteSha, pins[[pkg]]))
+              cat(pkg, as.character(packageVersion(pkg)), pins[[pkg]], "\n")
+            }
+          } else {
+            remotes::install_version("fhirviews", version = "0.5.1", upgrade = "never")
+            stopifnot(identical(as.character(packageVersion("fhirviews")), "0.5.1"))
+            stopifnot(!requireNamespace("fhirbuild", quietly = TRUE),
+                      !requireNamespace("fhircore", quietly = TRUE))
+            cat("CRAN fallback: fhirviews 0.5.1; fhirbuild/fhircore deliberately absent\n")
+          }
+      - name: Build and inspect source tarball (no upload)
+        shell: bash
+        run: |
+          set -euo pipefail
+          R CMD build --no-build-vignettes .
+          tarball="$(find . -maxdepth 1 -name 'fhiretl_*.tar.gz' -print -quit)"
+          test -f "$tarball"
+          bytes="$(wc -c < "$tarball")"
+          echo "Source tarball bytes: $bytes"
+          test "$bytes" -lt 10000000
+          sha256sum "$tarball"
+          tar -tzf "$tarball" > "$RUNNER_TEMP/tarball-contents.txt"
+          if grep -Ei '(^|/)(\.github|tests/integration|docs)/|\.(jar|class|so|dll|dylib|exe|sqlite|db|zip)$' "$RUNNER_TEMP/tarball-contents.txt"; then
+            echo "Unexpected integration or binary artifact in source package" >&2
+            exit 1
+          fi
+          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
+      - name: CRAN-style package check (no Docker, no upload)
+        env:
+          MODE: ${{ matrix.dependency }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == "cran-fallback" ]]; then
+            export _R_CHECK_FORCE_SUGGESTS_=false
+          else
+            export _R_CHECK_FORCE_SUGGESTS_=true
+          fi
+          R CMD check --as-cran --no-manual "$TARBALL"
+          tail -n 30 fhiretl.Rcheck/00check.log
+      - name: Verify installed package with mixed R4 gate and local SQLite regressions
+        run: |
+          R CMD INSTALL "$TARBALL"
+          Rscript tests/integration/all-r4-coverage.R
+          Rscript -e 'library(fhiretl); testthat::test_file("tests/testthat/test-etl.R", stop_on_failure=TRUE); testthat::test_file("tests/testthat/test-preview-structural.R", stop_on_failure=TRUE)'

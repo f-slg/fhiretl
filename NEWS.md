@@ -1,3 +1,8 @@
+# fhiretl 0.2.0.9000 (unified development candidate)
+
+- Consolidate the previously verified H2 configuration, all-R4 ordinary resource coverage, guarded special payload handling, and exact model-specific structural sample previews for DSTU2/STU3/R4B/R5/R6 snapshot. DSTU1 is refused.
+- Preserve the R4 pipeline; check the exact staged source tarball and mixed R4 regression separately from prior external database and model laboratories.
+
 # fhiretl 0.1.0.9000 (consolidated development candidate)
 
 - Preserve local typed SQL on FHIR R4 snapshot staging, atomic publication and
