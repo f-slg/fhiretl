@@ -32,7 +32,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(200, {
             "resourceType": "CapabilityStatement",
-            "fhirVersion": "5.0.0" if route == "/unsupported" else "4.0.1",
+            ("fhirVersionExtra" if route == "/partialmeta" else "fhirVersion"): "5.0.0" if route == "/unsupported" else "4.0.1",
             "rest": [{"mode": "server", "interaction": [{"code": "transaction"}],
                       "resource": [{"type": "Patient", "interaction": [{"code": "update"}],
                                     "versioning": "versioned-update",
@@ -66,11 +66,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", "http://127.0.0.1:8765/escaped")
             self.end_headers()
             return
-        entries = [{"response": {"status":"200 OK",
-                   "location": "Patient/" + ("wrong" if path == "/wrong" else e["resource"]["id"]) + "/_history/2",
+        entries = [{"response": {("statusExtra" if path == "/partialstatus" else "status"):"200 OK",
+                   ("locationExtra" if path == "/partiallocation" else "location"): "Patient/" + ("wrong" if path == "/wrong" else e["resource"]["id"]) + "/_history/2",
                    "outcome":{"resourceType":"OperationOutcome","issue":[
                      {"severity":"warning","code":"informational","diagnostics":"SYNTHETIC_SECRET"}]}}}
                    for e in req["entry"]]
-        self.send_json(200, {"resourceType":"Bundle","type":"transaction-response","entry":entries})
+        self.send_json(200, {"resourceType":"Bundle","type":"transaction-response",("entryExtra" if path == "/partialentry" else "entry"):entries})
 
 HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

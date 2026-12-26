@@ -10,6 +10,8 @@ test_that("transaction plan stays offline, validates version, URL and If-Match",
   expect_error(etl_transaction_preview(sub('"ifMatch":', '"unexpected":', transaction, fixed = TRUE), base), "If-Match")
   expect_error(etl_transaction_preview(sub('"PUT"', '"POST"', transaction, fixed = TRUE), base), "PUT")
   expect_error(etl_transaction_preview(sub('"Patient/demo"', '"Patient/other"', transaction, fixed = TRUE), base), "identity PUT")
+  expect_error(etl_transaction_preview(sub('"id":', ' "idExtra":', transaction, fixed = TRUE), base), "identity")
+  expect_error(etl_transaction_preview(sub('"entry":', '"entryExtra":', transaction, fixed = TRUE), base), "transaction")
   expect_error(etl_transaction_preview(sub('"id":"demo"', '"id":"demo","id":"other"', transaction, fixed = TRUE), base), "unique")
 })
 

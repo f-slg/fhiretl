@@ -23,58 +23,71 @@
   base
 }
 .dest_entries <- function(bundle, base, max_entries) {
-  if (!identical(bundle$resourceType, "Bundle") || !identical(bundle$type, "transaction") ||
-      !is.list(bundle$entry) || !is.null(names(bundle$entry)) ||
-      !length(bundle$entry) || length(bundle$entry) > max_entries)
+  if (!identical(bundle[["resourceType", exact = TRUE]], "Bundle") || !identical(bundle[["type", exact = TRUE]], "transaction") ||
+      !is.list(bundle[["entry", exact = TRUE]]) || !is.null(names(bundle[["entry", exact = TRUE]])) ||
+      !length(bundle[["entry", exact = TRUE]]) || length(bundle[["entry", exact = TRUE]]) > max_entries)
     .abort_etl("destination", "Require a bounded nonempty R4 transaction Bundle.")
-  rows <- lapply(bundle$entry, function(e) {
-    r <- e$resource
-    q <- e$request
+  rows <- lapply(bundle[["entry", exact = TRUE]], function(e) {
+    r <- e[["resource", exact = TRUE]]
+    q <- e[["request", exact = TRUE]]
     if (!.dest_object(e) || !.dest_object(r) || !.dest_object(q) ||
-        !.dest_text(r$resourceType) || !grepl("^[A-Z][A-Za-z0-9]{1,63}$", r$resourceType) ||
-        !r$resourceType %in% readLines(system.file("extdata/r4-resource-types-143.txt", package = "fhiretl"), warn = FALSE) ||
-        !.dest_text(r$id) || !grepl("^[A-Za-z0-9.-]{1,64}$", r$id) ||
+        !.dest_text(r[["resourceType", exact = TRUE]]) || !grepl("^[A-Z][A-Za-z0-9]{1,63}$", r[["resourceType", exact = TRUE]]) ||
+        !r[["resourceType", exact = TRUE]] %in% readLines(system.file("extdata/r4-resource-types-143.txt", package = "fhiretl"), warn = FALSE) ||
+        !.dest_text(r[["id", exact = TRUE]]) || !grepl("^[A-Za-z0-9.-]{1,64}$", r[["id", exact = TRUE]]) ||
         !setequal(names(e), c("fullUrl", "resource", "request")) ||
-        !identical(q$method, "PUT") || !.dest_text(q$url) ||
-        !.dest_text(q$ifMatch) || !grepl('^W/"[A-Za-z0-9.-]{1,64}"$', q$ifMatch) ||
+        !identical(q[["method", exact = TRUE]], "PUT") || !.dest_text(q[["url", exact = TRUE]]) ||
+        !.dest_text(q[["ifMatch", exact = TRUE]]) || !grepl('^W/"[A-Za-z0-9.-]{1,64}"$', q[["ifMatch", exact = TRUE]]) ||
         !setequal(names(q), c("method", "url", "ifMatch")))
       .abort_etl("destination", "Require known R4 resource identity, PUT request and explicit weak If-Match version.")
-    key <- paste(r$resourceType, r$id, sep = "/")
-    if (!identical(e$fullUrl, paste0(base, "/", key)))
+    key <- paste(r[["resourceType", exact = TRUE]], r[["id", exact = TRUE]], sep = "/")
+    if (!identical(e[["fullUrl", exact = TRUE]], paste0(base, "/", key)))
       .abort_etl("destination", "FullUrl must use the reviewed base and logical identity.")
-    direct <- identical(q$url, key)
+    direct <- identical(q[["url", exact = TRUE]], key)
     # Conditional update is limited to one reviewed identifier search criterion.
     # Server-specific matching and zero-match behavior have NOT been certified.
-    cond <- startsWith(q$url, paste0(r$resourceType, "?identifier=")) &&
-      grepl("^[A-Za-z0-9._~%:-]+%7[Cc][A-Za-z0-9._~%:-]+$", sub("^[^=]+=", "", q$url))
+    cond <- startsWith(q[["url", exact = TRUE]], paste0(r[["resourceType", exact = TRUE]], "?identifier=")) &&
+      grepl("^[A-Za-z0-9._~%:-]+%7[Cc][A-Za-z0-9._~%:-]+$", sub("^[^=]+=", "", q[["url", exact = TRUE]]))
     if (!direct && !cond)
       .abort_etl("destination", "Use identity PUT or explicit percent-encoded identifier conditional PUT.")
-    list(key = key, type = r$resourceType, conditional = cond)
+    if (cond) {
+      encoded <- sub("^[^=]+=", "", q[["url", exact = TRUE]])
+      if (grepl("%(?![0-9A-Fa-f]{2})", encoded, perl = TRUE))
+        .abort_etl("destination", "Malformed conditional identifier encoding.")
+      pair <- strsplit(utils::URLdecode(encoded), "|", fixed = TRUE)[[1L]]
+      if (length(pair) != 2L || any(!nzchar(pair)) || !is.list(r[["identifier", exact = TRUE]]) ||
+          !is.null(names(r[["identifier", exact = TRUE]])))
+        .abort_etl("destination", "Conditional identifier must match one resource identifier.")
+      matches <- vapply(r[["identifier", exact = TRUE]], function(id) .dest_object(id) &&
+        identical(id[["system", exact = TRUE]], pair[[1L]]) && identical(id[["value", exact = TRUE]], pair[[2L]]), logical(1))
+      if (sum(matches) != 1L)
+        .abort_etl("destination", "Conditional identifier must match one resource identifier.")
+    }
+    list(key = key, type = r[["resourceType", exact = TRUE]], conditional = cond)
   })
   if (anyDuplicated(vapply(rows, "[[", character(1), "key")))
     .abort_etl("destination", "Duplicate resource identity in transaction.")
   rows
 }
 .dest_capable <- function(x, rows) {
-  if (!identical(x$resourceType, "CapabilityStatement") ||
-      !identical(x$fhirVersion, "4.0.1")) return(FALSE)
-  has <- function(x, code) any(vapply(x, function(y) identical(y$code, code), logical(1)))
-  any(vapply(x$rest, function(rest) {
-    identical(rest$mode, "server") && has(rest$interaction, "transaction") &&
-      all(vapply(rows, function(row) any(vapply(rest$resource, function(r)
-        identical(r$type, row$type) && has(r$interaction, "update") &&
-          identical(r$versioning, "versioned-update") &&
-          (!row$conditional || isTRUE(r$conditionalUpdate)), logical(1))), logical(1)))
+  if (!identical(x[["resourceType", exact = TRUE]], "CapabilityStatement") ||
+      !identical(x[["fhirVersion", exact = TRUE]], "4.0.1")) return(FALSE)
+  has <- function(x, code) any(vapply(x, function(y) identical(y[["code", exact = TRUE]], code), logical(1)))
+  any(vapply(x[["rest", exact = TRUE]], function(rest) {
+    identical(rest[["mode", exact = TRUE]], "server") && has(rest[["interaction", exact = TRUE]], "transaction") &&
+      all(vapply(rows, function(row) any(vapply(rest[["resource", exact = TRUE]], function(r)
+        identical(r[["type", exact = TRUE]], row[["type", exact = TRUE]]) && has(r[["interaction", exact = TRUE]], "update") &&
+          identical(r[["versioning", exact = TRUE]], "versioned-update") &&
+          (!row[["conditional", exact = TRUE]] || isTRUE(r[["conditionalUpdate", exact = TRUE]])), logical(1))), logical(1)))
   }, logical(1)))
 }
 .dest_outcome <- function(x) {
   if (is.null(x)) return(c(fatal = 0L, error = 0L, warning = 0L, information = 0L, unknown = 0L))
-  if (!.dest_object(x) || !identical(x$resourceType, "OperationOutcome") ||
-      !is.list(x$issue) || !length(x$issue))
+  if (!.dest_object(x) || !identical(x[["resourceType", exact = TRUE]], "OperationOutcome") ||
+      !is.list(x[["issue", exact = TRUE]]) || !length(x[["issue", exact = TRUE]]))
     return(c(fatal = 0L, error = 0L, warning = 0L, information = 0L, unknown = 1L))
   valid <- c("fatal", "error", "warning", "information")
-  severity <- vapply(x$issue, function(i) {
-    if (.dest_object(i) && .dest_text(i$severity) && i$severity %in% valid) i$severity else "unknown"
+  severity <- vapply(x[["issue", exact = TRUE]], function(i) {
+    if (.dest_object(i) && .dest_text(i[["severity", exact = TRUE]]) && i[["severity", exact = TRUE]] %in% valid) i[["severity", exact = TRUE]] else "unknown"
   }, character(1))
   stats::setNames(as.integer(table(factor(severity, levels = c(valid, "unknown")))), c(valid, "unknown"))
 }
@@ -123,14 +136,17 @@ etl_transaction_preview <- function(bundle_json, base_url, execute = FALSE,
   # Synthetic-only fence for independently verified mock writes. No names,
   # identifiers, clinical attributes, arbitrary condition values or other
   # resources can reach even a local/tunneled service.
-  for (e in bundle$entry) {
-    r <- e$resource
-    q <- e$request
-    synthetic_cond <- paste0("Patient?identifier=https%3A%2F%2Fexample.invalid%2Fids%7C", r$id)
-    if (!identical(r$resourceType, "Patient") || !grepl("^demo(-[a-z0-9-]+)?$", r$id) ||
-        !setequal(names(r), c("resourceType", "id")) ||
-        !identical(q$ifMatch, 'W/"1"') ||
-        !q$url %in% c(paste0("Patient/", r$id), synthetic_cond))
+  for (e in bundle[["entry", exact = TRUE]]) {
+    r <- e[["resource", exact = TRUE]]
+    q <- e[["request", exact = TRUE]]
+    synthetic_cond <- paste0("Patient?identifier=https%3A%2F%2Fexample.invalid%2Fids%7C", r[["id", exact = TRUE]])
+    if (!identical(r[["resourceType", exact = TRUE]], "Patient") || !grepl("^demo(-[a-z0-9-]+)?$", r[["id", exact = TRUE]]) ||
+        !setequal(names(r), if (identical(q[["url", exact = TRUE]], synthetic_cond))
+          c("resourceType", "id", "identifier") else c("resourceType", "id")) ||
+        (identical(q[["url", exact = TRUE]], synthetic_cond) && (!identical(r[["identifier", exact = TRUE]],
+          list(list(system = "https://example.invalid/ids", value = r[["id", exact = TRUE]]))))) ||
+        !identical(q[["ifMatch", exact = TRUE]], 'W/"1"') ||
+        !q[["url", exact = TRUE]] %in% c(paste0("Patient/", r[["id", exact = TRUE]]), synthetic_cond))
       .abort_etl("destination", "Only minimal synthetic demo Patient entries may be executed.")
   }
   if (!requireNamespace("httr2", quietly = TRUE))
@@ -138,12 +154,12 @@ etl_transaction_preview <- function(bundle_json, base_url, execute = FALSE,
   for (attempt in 1:2) {
     plan$metadata_attempts <- attempt
     meta <- .dest_http(paste0(base, "/metadata"), timeout)
-    if (!is.null(meta) && !meta$code %in% c(429L, 500L, 502L, 503L, 504L)) break
+    if (!is.null(meta) && !meta[["code", exact = TRUE]] %in% c(429L, 500L, 502L, 503L, 504L)) break
     if (attempt == 1L) Sys.sleep(0.2)
   }
-  if (is.null(meta) || meta$code != 200L ||
-      !identical(meta$mock_sentinel, "fhiretl-mock-v1") ||
-      !isTRUE(tryCatch(.dest_capable(meta$json, rows), error = function(e) FALSE))) {
+  if (is.null(meta) || meta[["code", exact = TRUE]] != 200L ||
+      !identical(meta[["mock_sentinel", exact = TRUE]], "fhiretl-mock-v1") ||
+      !isTRUE(tryCatch(.dest_capable(meta[["json", exact = TRUE]], rows), error = function(e) FALSE))) {
     plan$status <- "capability-blocked"
     return(plan)
   }
@@ -154,40 +170,40 @@ etl_transaction_preview <- function(bundle_json, base_url, execute = FALSE,
     plan$status <- "uncertain-reconcile"
     return(plan)
   }
-  plan$http_status <- result$code
-  x <- result$json
-  if (!is.null(x) && identical(x$resourceType, "OperationOutcome")) {
+  plan$http_status <- result[["code", exact = TRUE]]
+  x <- result[["json", exact = TRUE]]
+  if (!is.null(x) && identical(x[["resourceType", exact = TRUE]], "OperationOutcome")) {
     plan$outcome_counts <- .dest_outcome(x)
-    plan$status <- if (result$code %in% c(400L, 401L, 403L, 404L, 409L, 412L, 422L))
+    plan$status <- if (result[["code", exact = TRUE]] %in% c(400L, 401L, 403L, 404L, 409L, 412L, 422L))
       "rejected-review" else "uncertain-reconcile"
     return(plan)
   }
-  if (result$code != 200L || is.null(x) || !identical(x$resourceType, "Bundle") ||
-      !identical(x$type, "transaction-response") || length(x$entry) != length(rows)) {
+  if (result[["code", exact = TRUE]] != 200L || is.null(x) || !identical(x[["resourceType", exact = TRUE]], "Bundle") ||
+      !identical(x[["type", exact = TRUE]], "transaction-response") || length(x[["entry", exact = TRUE]]) != length(rows)) {
     plan$status <- "uncertain-reconcile"
     return(plan)
   }
   # FHIR transaction-response is in request-entry order. Require matching
   # logical resource location; never follow locations or expose diagnostics.
   report <- tryCatch(lapply(seq_along(rows), function(i) {
-    e <- x$entry[[i]]$response
-    if (!.dest_text(e$status) || !grepl("^[1-5][0-9]{2}($| )", e$status))
+    e <- x[["entry", exact = TRUE]][[i]]$response
+    if (!.dest_text(e[["status", exact = TRUE]]) || !grepl("^[1-5][0-9]{2}($| )", e[["status", exact = TRUE]]))
       stop("invalid status")
-    loc <- e$location
+    loc <- e[["location", exact = TRUE]]
     key <- rows[[i]]$key
     allowed_location <- .dest_text(loc) && any(vapply(c(key, paste0(base, "/", key)),
       function(k) identical(loc, k) || (startsWith(loc, paste0(k, "/_history/")) &&
         grepl("^[A-Za-z0-9.-]{1,64}$", substring(loc, nchar(k) + 11L))), logical(1)))
-    list(entry = i, status_code = as.integer(substr(e$status, 1, 3)),
-         identity_matches = allowed_location, outcome_counts = .dest_outcome(e$outcome))
+    list(entry = i, status_code = as.integer(substr(e[["status", exact = TRUE]], 1, 3)),
+         identity_matches = allowed_location, outcome_counts = .dest_outcome(e[["outcome", exact = TRUE]]))
   }), error = function(e) NULL)
   if (is.null(report)) {
     plan$status <- "uncertain-reconcile"
     return(plan)
   }
   plan$entries_response <- report
-  ok <- vapply(report, function(r) r$status_code %in% c(200L, 201L) &&
-    r$identity_matches && sum(r$outcome_counts[c("fatal", "error", "unknown")]) == 0L, logical(1))
+  ok <- vapply(report, function(r) r[["status_code", exact = TRUE]] %in% c(200L, 201L) &&
+    r[["identity_matches", exact = TRUE]] && sum(r[["outcome_counts", exact = TRUE]][c("fatal", "error", "unknown")]) == 0L, logical(1))
   plan$status <- if (all(ok)) "mock-reconciled" else "uncertain-reconcile"
   plan
 }

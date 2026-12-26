@@ -38,3 +38,10 @@ text that is not a JSON object is treated as uncertain, never dereferenced.
 Future integration delegates FHIR transport to fhirviews only after confirming
 its exact tested API and retry semantics; this mock transport is not a
 permanent competing FHIR client.
+
+Protocol lookups use exact field names. Conditional PUT must decode to exactly
+one nonblank system/value pair also present once in the resource.identifier
+array; malformed percent escapes or ambiguous/missing identifiers fail closed.
+The mock transport bounds response parsing only after download; real deployment
+must enforce transport-level response-byte and decompression limits in addition
+to validated server behavior.
