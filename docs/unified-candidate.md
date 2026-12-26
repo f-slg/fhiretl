@@ -24,3 +24,10 @@ Exact staged engine pins:
 The README release matrix distinguishes 143 R4 common-element projections from
 the five other restricted two-resource structural samples. DSTU1 refused.
 No final release version, clinical conformance or submission has been authorized.
+
+## Consolidated run result
+
+Exact tested source commit 731fa1e114bf13f8c91ec1ed335b5e2200d9035f passed [CI run 51985748652](https://github.com/f-slg/fhiretl/actions/runs/51985748652).
+Source tarball 41,255 bytes, SHA-256 `300fe088c980825545e87f41c07c178f06d329fc3963f0d1e8a26017a0745b31`, no uploaded assets, 0 errors / 0 warnings / 1 NOTE (development version). Mixed R4 gate: 143 typed projections and replays, 3 special explicit paths/refusals and abstract/unknown refusal. SQLite 75 and structural guard 8 assertions passed without failures, warnings or skips. Documentation-only follow-up does not change package source or tarball inputs.
+
+The `demo-` source scope is a naming convention, not anonymization or an automated PHI gate. Real records are out of scope pending institutional authorization and independent security, clinical and data protection assessment.

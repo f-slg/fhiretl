@@ -355,3 +355,8 @@ DSTU1 remains inspector-only, not an ETL structural construction target.
 
 No cross-release conversion or clinical profile validation is implied.
 The prior experiment results are indexed in [candidate evidence](docs/unified-candidate.md).
+
+The synthetic `demo-` scope is a caller convention, not anonymization, a PHI
+detector, or a security boundary. Do not use real records until authorized
+institutional deployment, independent security and clinical validation, and
+applicable data-protection controls are in place.

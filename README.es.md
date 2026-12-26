@@ -119,3 +119,8 @@ DSTU1 no es destino de construcción ETL; no se atribuye cobertura integral.
 ## Candidato unificado
 
 R4: 143 tipos ordinarios (id/versión y replay); contenedores especiales separados. DSTU2, STU3, R4B, R5 y R6 snapshot: sólo Patient/Observation sintéticos con campos acotados. DSTU1 rechazado. [Matriz de versiones y evidencia](docs/unified-candidate.md).
+
+El prefijo `demo-` identifica una convención de pruebas; no anonimiza, no
+detecta datos personales de salud ni constituye una barrera de seguridad.
+No usar registros reales hasta contar con autorización institucional,
+controles de protección de datos y validaciones independientes de seguridad y clínica.
