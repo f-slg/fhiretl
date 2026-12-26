@@ -1,0 +1,3 @@
+{"resourceType":"Patient","id":"synthetic-001","active":true,"gender":"female","birthDate":"1981"}
+{"resourceType":"Patient","id":"synthetic-002","active":false,"gender":"male","birthDate":"1990-07"}
+{"resourceType":"Patient","id":"synthetic-003","active":true}

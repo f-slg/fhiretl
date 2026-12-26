@@ -1,0 +1,30 @@
+Package: fhiretl
+Type: Package
+Title: Transactional FHIR Analytics Pipelines
+Version: 0.0.0.9000
+Authors@R: person("Ronald Fabricio", "Salas Guerrero",
+    email = "fabriciosalasguerrero@gmail.com",
+    role = c("aut", "cre", "cph"),
+    comment = c(ORCID = "0000-0001-5077-1522"))
+Description: Orchestrates local, reproducible extract, transform and load
+    pipelines from Health Level Seven Fast Healthcare Interoperability
+    Resources (FHIR) R4 newline-delimited JSON to SQLite. Evaluates portable
+    SQL on FHIR ViewDefinitions using 'fhirviews', loads typed tables
+    in a transaction, and records content identities and checkpoint
+    metadata. Repeated identical committed snapshots are not appended.
+    The current implementation is intended for development and testing,
+    not clinical deployment.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends: R (>= 4.1.0)
+Imports:
+    DBI,
+    digest,
+    fhirviews (>= 0.5.1),
+    jsonlite
+Suggests:
+    RSQLite,
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+URL: https://github.com/f-slg/fhiretl
+BugReports: https://github.com/f-slg/fhiretl/issues

@@ -1,0 +1,10 @@
+.Rhistory
+.RData
+.Rproj.user/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.Rcheck/
+*.tar.gz
+.Renviron
+.env

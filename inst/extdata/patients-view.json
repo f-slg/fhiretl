@@ -1,0 +1,14 @@
+{
+  "resourceType": "ViewDefinition",
+  "name": "synthetic_patients",
+  "status": "active",
+  "resource": "Patient",
+  "select": [
+    {"column": [
+      {"name": "id", "path": "getResourceKey()", "type": "id"},
+      {"name": "active", "path": "active", "type": "boolean"},
+      {"name": "gender", "path": "gender", "type": "code"},
+      {"name": "birth_date", "path": "birthDate", "type": "date"}
+    ]}
+  ]
+}

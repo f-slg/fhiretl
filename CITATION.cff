@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this development software in research, please cite the version and commit used."
+title: "fhiretl: Transactional FHIR Analytics Pipelines"
+type: software
+version: 0.0.0.9000
+authors:
+  - family-names: Salas Guerrero
+    given-names: Ronald Fabricio
+    orcid: "https://orcid.org/0000-0001-5077-1522"
+repository-code: "https://github.com/f-slg/fhiretl"
+license: MIT
