@@ -117,7 +117,7 @@ etl_source_plan("oracle") # planned only; not execution permission
 
 The eight verified database-source routes are **SQLite, PostgreSQL, MariaDB,
 MySQL Community, DuckDB, MongoDB, ClickHouse and embedded H2**. One local
-NDJSON analytics route is separately verified; 23 routes are planned. The
+NDJSON analytics route and two local file preview routes are separately verified; 21 routes are planned. The
 registry never installs software, acquires credentials, connects or identifies
 a server. MariaDB and MySQL share an RMariaDB class; ODBC and JDBC classes do
 not establish vendor identity. Evidence is scoped to the listed driver,
