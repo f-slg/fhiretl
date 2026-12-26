@@ -11,7 +11,6 @@ for (path in c(csv,pq)) {
   setting <- as.character(jsonlite::toJSON(normalizePath(path),auto_unbox=FALSE))
   con <- dbConnect(duckdb(shared_home=FALSE,config=list(autoinstall_known_extensions="false",autoload_known_extensions="false",allow_community_extensions="false",temp_directory="",memory_limit="128MB",threads="1")),dbdir=":memory:")
   tryCatch({
-    dbExecute(con,"SET TimeZone='UTC'")
     dbExecute(con,"SET allowed_paths = [ ? ]",params=list(normalizePath(path)))
     dbExecute(con,"SET enable_external_access=false")
     dbExecute(con,"SET lock_configuration=true")
@@ -22,7 +21,7 @@ for (path in c(csv,pq)) {
     } else {
       print(dbGetQuery(con,"SELECT name,type,num_children,converted_type,logical_type FROM parquet_schema(?)",params=list(path)))
       print(dbGetQuery(con,"DESCRIBE SELECT * FROM read_parquet(?)",params=list(path)))
-      print(dbGetQuery(con,"SELECT id, CAST(weight AS VARCHAR) AS weight, CAST(big AS VARCHAR) AS big, strftime(dt,'%Y-%m-%dT%H:%M:%S.%fZ') AS dt FROM read_parquet(?)",params=list(path)))
+      print(dbGetQuery(con,"SELECT id, CAST(weight AS VARCHAR) AS weight, CAST(big AS VARCHAR) AS big, strftime(make_timestamp(epoch_us(dt)),'%Y-%m-%dT%H:%M:%S.%fZ') AS dt FROM read_parquet(?)",params=list(path)))
     }
     refused <- tryCatch(dbGetQuery(con,"SELECT * FROM read_csv(?)",params=list(other)),error=identity)
     stopifnot(inherits(refused,"error"))
