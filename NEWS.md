@@ -1,3 +1,8 @@
+# fhiretl 0.2.0 (proposed packaging preflight, not a release)
+
+- Add explicit structural release capability and model-byte fingerprint gate without Git metadata; default candidate SHA gate unchanged.
+- Declare proposed minimum upstream releases as optional dependencies; no bundled driver binaries or automatic source installation.
+
 # fhiretl 0.2.0.9000 (unified development candidate)
 
 - Consolidate the previously verified H2 configuration, all-R4 ordinary resource coverage, guarded special payload handling, and exact model-specific structural sample previews for DSTU2/STU3/R4B/R5/R6 snapshot. DSTU1 is refused.

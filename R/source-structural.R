@@ -57,18 +57,57 @@
   tolower(sha)
 }
 
+# Exact proposed release capabilities. A version identifies a tested API
+# contract, not package authenticity, and is not a substitute for model bytes.
+.structural_release_versions <- function() {
+  c(fhirviews = "0.5.1", fhirbuild = "0.2.0", fhircore = "0.1.0")
+}
+
+.structural_release_gate <- function(expected_versions) {
+  supported <- .structural_release_versions()
+  if (!is.character(expected_versions) || anyNA(expected_versions) ||
+      anyDuplicated(names(expected_versions)) ||
+      !setequal(names(expected_versions), names(supported)) ||
+      !identical(expected_versions[names(supported)], supported))
+    .abort_etl("structural", "Release mode requires the exact supported engine versions.")
+  supported
+}
+
+.structural_model_pin <- function(pin) {
+  if (!is.character(pin) || length(pin) != 1L || is.na(pin) ||
+      !grepl("^sha256:[a-f0-9]{64}$", pin))
+    .abort_etl("structural", "Release mode requires an explicit exact model manifest SHA-256.")
+  pin
+}
+
 #' Offline synthetic version-specific structural preview from DBI
 #' @export
 etl_preview_structural <- function(con, query, resource, fields, target_fhir_version,
-                                   model_directory, source_scope, expected_engine_shas,
-                                   expected_core_sha, params = list(), batch_size = 100L,
+                                   model_directory, source_scope, expected_engine_shas = NULL,
+                                   expected_core_sha = NULL, params = list(), batch_size = 100L,
                                    max_rows = 100L, byte_limits = .preview_byte_defaults(),
-                                   dry_run = TRUE, previous = NULL, include_resources = FALSE) {
+                                   dry_run = TRUE, previous = NULL, include_resources = FALSE,
+                                   engine_mode = "candidate", expected_versions = NULL,
+                                   expected_model_manifest = NULL) {
   fields <- .structural_mapping(fields, target_fhir_version, resource)
-  expected <- .preview_expected_shas(expected_engine_shas)
-  if (!setequal(names(expected), c("fhirviews", "fhirbuild")))
-    .abort_etl("structural", "Explicit exact fhirviews and fhirbuild SHA pins are required.")
-  core_pin <- .structural_core_pin(expected_core_sha)
+  if (!is.character(engine_mode) || length(engine_mode) != 1L || is.na(engine_mode) ||
+      !engine_mode %in% c("candidate", "release"))
+    .abort_etl("structural", "Select candidate or release engine mode explicitly.")
+  if (engine_mode == "candidate") {
+    if (!is.null(expected_versions) || !is.null(expected_model_manifest))
+      .abort_etl("structural", "Release version/model arguments require release mode.")
+    expected <- .preview_expected_shas(expected_engine_shas)
+    if (!setequal(names(expected), c("fhirviews", "fhirbuild")))
+      .abort_etl("structural", "Explicit exact fhirviews and fhirbuild SHA pins are required.")
+    core_pin <- .structural_core_pin(expected_core_sha)
+  } else {
+    if (!is.null(expected_engine_shas) || !is.null(expected_core_sha))
+      .abort_etl("structural", "Do not mix release versions and candidate SHA pins.")
+    expected <- NULL
+    core_pin <- NULL
+    expected_versions <- .structural_release_gate(expected_versions)
+    expected_model_manifest <- .structural_model_pin(expected_model_manifest)
+  }
   if (!is.character(source_scope) || length(source_scope) != 1L || is.na(source_scope) ||
       !grepl("^demo-[A-Za-z0-9_.-]{1,59}$", source_scope))
     .abort_etl("structural", "Require an explicit synthetic demo source scope.")
@@ -90,10 +129,20 @@ etl_preview_structural <- function(con, query, resource, fields, target_fhir_ver
   plan$expected_engine_shas <- expected
   plan$expected_core_sha <- core_pin
   plan$byte_limits <- limits
+  plan$engine_mode <- engine_mode
+  if (engine_mode == "release") {
+    plan$expected_versions <- expected_versions
+    plan$expected_model_manifest <- expected_model_manifest
+  }
   if (dry_run) return(plan)
   .preview_handshake(expected)
+  if (engine_mode == "release") for (pkg in names(expected_versions)) {
+    if (!requireNamespace(pkg, quietly = TRUE) ||
+        !identical(as.character(utils::packageVersion(pkg)), expected_versions[[pkg]]))
+      .abort_etl("structural", "Installed engine does not match the exact release version.")
+  }
   if (!requireNamespace("fhircore", quietly = TRUE) ||
-      !identical(.preview_engine("fhircore")$sha, core_pin) ||
+      (engine_mode == "candidate" && !identical(.preview_engine("fhircore")$sha, core_pin)) ||
       !all(c("build_core_model", "build_structural") %in% getNamespaceExports("fhirbuild")) ||
       !dir.exists(model_directory))
     .abort_etl("structural", "Pinned shared structural APIs and local model are required.")
@@ -102,6 +151,8 @@ etl_preview_structural <- function(con, query, resource, fields, target_fhir_ver
   model_id <- model[["manifest_fingerprint"]]
   if (!is.character(model_id) || length(model_id) != 1L || is.na(model_id))
     .abort_etl("structural", "Shared model identity is unavailable.")
+  if (engine_mode == "release" && !identical(model_id, expected_model_manifest))
+    .abort_etl("structural", "Opened model manifest does not match explicit release pin.")
   if (!is.null(previous)) {
     if (!is.list(previous) || !identical(previous[["contract"]], "fhiretl-structural-preview-v1") ||
         !identical(previous[["target_fhir_version"]], target_fhir_version) ||

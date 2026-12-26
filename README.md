@@ -360,3 +360,7 @@ The synthetic `demo-` scope is a caller convention, not anonymization, a PHI
 detector, or a security boundary. Do not use real records until authorized
 institutional deployment, independent security and clinical validation, and
 applicable data-protection controls are in place.
+
+### Proposed stable packaging preflight
+
+See [release dependency and exact model provenance contract](docs/cran-preflight-0.2.0.md). Version 0.2.0 in this branch is a proposed local preflight, not a release. Published CRAN packages lack Git SHA fields; the opt-in release structural mode pins exact API versions and model SHA-256 without depending on RemoteSha. The development SHA mode remains the default.

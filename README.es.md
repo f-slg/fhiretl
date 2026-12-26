@@ -124,3 +124,5 @@ El prefijo `demo-` identifica una convención de pruebas; no anonimiza, no
 detecta datos personales de salud ni constituye una barrera de seguridad.
 No usar registros reales hasta contar con autorización institucional,
 controles de protección de datos y validaciones independientes de seguridad y clínica.
+
+La versión 0.2.0 de esta rama es sólo [preflight propuesto](docs/cran-preflight-0.2.0.md): el modo estructural release requiere versiones exactas y huella SHA-256 del modelo; no instalación automática de GitHub, ni envío a CRAN.
