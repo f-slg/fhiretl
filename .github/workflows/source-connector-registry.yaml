@@ -1,0 +1,29 @@
+name: Source connector planning registry
+on:
+  push:
+    branches:
+      - experiment/source-connector-registry
+permissions:
+  contents: read
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install baseline and small test dependencies
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "DBI", "digest", "jsonlite", "RSQLite", "testthat"))
+          remotes::install_version("fhirviews", version = "0.5.1", upgrade = "never")
+          stopifnot(as.character(packageVersion("fhirviews")) == "0.5.1")
+      - name: Test the installed offline registry
+        run: |
+          R CMD INSTALL .
+          Rscript -e 'library(fhiretl); stopifnot(requireNamespace("RSQLite", quietly=TRUE)); testthat::test_dir("tests/testthat", filter="source-registry", stop_on_failure=TRUE, stop_on_warning=TRUE)'

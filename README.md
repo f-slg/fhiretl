@@ -232,3 +232,11 @@ Separate isolated CI exercises MySQL Community 8.4.5 with the RMariaDB driver,
 explicit UTC TIMESTAMP, unsigned BIGINT and DECIMAL text casts, bound SELECT
 and bounded offline R4 previews. Success applies to this configuration, not
 all MySQL or MariaDB versions. See [ADR 0009](docs/adr/0009-mysql-source.md).
+
+## Experimental source connector planning registry
+
+This draft lists verified synthetic source-route evidence separately from planned
+enterprise, cloud, document, graph, key-value, search and file adapters. See
+[the source connector matrix](docs/connector-registry.md). `etl_source_registry()`
+and `etl_source_plan()` are offline metadata helpers; they do not enable a new
+connection or authorize execution.
