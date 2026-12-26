@@ -84,3 +84,20 @@ no incluyas datos clínicos, secretos o bases reales en GitHub.
 Consulta los [ADR técnicos](docs/adr/) y la hoja de ruta.
 
 Autor: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522) · MIT
+
+## Guía de uso detallada
+
+El [README inglés](README.md#public-api) incluye ejemplos de interfaz para
+SQLite, PostgreSQL, MongoDB, ClickHouse estático y H2 embebido con estrategia
+explícita. Los ejemplos usan conexiones de prueba proporcionadas por el
+usuario; no incluyen credenciales ni conectan a una institución. El registro
+de 32 rutas separa ocho fuentes probadas, una ruta NDJSON y 23 pendientes.
+Los límites de campo, documento, lote y volumen acumulado se comprueban tras
+la lectura por el driver y antes de acumular el grafo; no limitan toda la
+memoria. HAPI es un laboratorio separado, no transporte de producción; Helios
+es una referencia potencial, no integración verificada.
+
+La [preparación técnica CRAN](docs/cran-preflight.md) construye el tarball y
+ejecuta R CMD check --as-cran con dependencias fijadas en staging. No implica
+envío ni aceptación. fhircore/fhirbuild aún son candidatos fuera de CRAN;
+deben resolverse dependencias, versión final y pruebas en varias plataformas.

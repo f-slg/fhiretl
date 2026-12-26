@@ -48,3 +48,5 @@
   driver-bound scalar parameters, bounded DBI fetch and redacted failures.
   Add a SQLite synthetic test and a driver-specific FHIR destination ADR;
   other connectors and outbound FHIR delivery remain planned.
+
+- Documented detailed source quickstarts, evidence boundaries and staged CRAN preflight; no submission.

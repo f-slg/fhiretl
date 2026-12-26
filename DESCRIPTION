@@ -13,7 +13,8 @@ Description: Orchestrates local, reproducible extract, transform and load
     in a transaction, and records content identities and checkpoint
     metadata. Repeated identical committed snapshots are not appended.
     Provides bounded relational and document source previews using optional
-    'fhirbuild' for resource construction and a synthetic loopback-only
+    'fhirbuild' for resource construction (sources at
+    <https://github.com/f-slg/fhirbuild>) and a synthetic loopback-only
     transaction review experiment. The current implementation is intended
     for development and testing, not clinical deployment.
 License: MIT + file LICENSE
