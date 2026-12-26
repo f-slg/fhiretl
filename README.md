@@ -225,3 +225,10 @@ and cumulative source payload sizes before retaining batches. This does not
 bound driver prefetch or the global R graph heap. Optional exact Git SHA pins
 check installed engines before source reads; stable callers can omit pins
 and use the supported API. See [ADR 0006](docs/adr/0006-payload-bounds.md).
+
+### Disposable HAPI interoperability experiment
+
+A separate CI-only lane exercises two generated linked R4 resources through the
+pinned fhirbuild/fhirviews APIs, an isolated digest-pinned HAPI container, and
+local fhiretl analytics. It does not enable live destination execution;
+see [ADR 0007](docs/adr/0007-disposable-hapi.md) and CI for actual outcomes.
