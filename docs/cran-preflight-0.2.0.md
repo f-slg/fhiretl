@@ -37,3 +37,5 @@ Verify source tarballs and their exact Git origin separately; no CRAN submission
 until upstream availability and independent maintainer review. A fallback local
 check can deliberately omit unpublished Suggests using _R_CHECK_FORCE_SUGGESTS_=false,
 but that is not a final CRAN-ready verdict.
+
+Exact staged source pins for this CI: fhircore a93e04227ff6086804ff158f37e9ba713858b098; fhirbuild 93669206fe3fd81553fe9380875f462c0dca56ce. Built as source tarballs in the isolated runner before checking fhiretl, not via GitHub installs. The small separate R5 fixture exercises exact released version capabilities without RemoteSha and explicit model mismatch refusal.

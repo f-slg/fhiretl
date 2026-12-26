@@ -146,7 +146,10 @@ etl_preview_structural <- function(con, query, resource, fields, target_fhir_ver
       !all(c("build_core_model", "build_structural") %in% getNamespaceExports("fhirbuild")) ||
       !dir.exists(model_directory))
     .abort_etl("structural", "Pinned shared structural APIs and local model are required.")
-  model <- .safe(fhirbuild::build_core_model(model_directory, target_fhir_version, core_pin),
+  model <- .safe(if (engine_mode == "release")
+                   fhirbuild::build_core_model(model_directory, target_fhir_version,
+                     candidate_sha = NULL, expected_manifest = expected_model_manifest)
+                 else fhirbuild::build_core_model(model_directory, target_fhir_version, core_pin),
                  "structural", "Could not open exact shared model bytes.")
   model_id <- model[["manifest_fingerprint"]]
   if (!is.character(model_id) || length(model_id) != 1L || is.na(model_id))
