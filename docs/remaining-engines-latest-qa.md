@@ -21,3 +21,15 @@ Strict literal FHIR JSON resource shape and local typed identity views added
 to previous graphs; these are not clinical/profile/terminology checks. Local
 synthetic services only, no real data, no proprietary EULA, no new engine
 count, no runtime or main/release change, no artifact upload.
+
+## Observed exact results
+
+[Run 52003372264](https://github.com/f-slg/fhiretl/actions/runs/52003372264), exact QA-only source `2611e42b4ed5b106680b082df404d0d2d18621e9`: all three independent jobs passed on first attempt. Runtime b07a3085 unchanged, exact full core/build/views chain as above.
+
+| Engine | Verified output | Negative/boundary evidence |
+|---|---|---|
+| MariaDB 11.4.5-MariaDB-ubu2404 / RMariaDB1.4.0 | 2/3 bound source rows, signed BIGINT exact DECIMAL text, UTC milliseconds, unprojected NULL read, 2 Observation strict wire/input and typed local view, identical replay. | Source row cap and required null identity refusal, no fixture mutation during read-only transaction. |
+| ClickHouse 26.8.76.5 / official ODBC1.7.0 / R odbc1.7.2 | Image digest and official driver archive checks verified; static SELECT 2/3 fixture rows, exact UInt64 and Decimal128 source text, date, 2 Observation strict wire/local typed view and deterministic replay. | Row cap and field-byte cap, actual fixture role INSERT denied, three fixture rows unchanged and cursor recovery; no prepared-binding or generic ODBC claim. |
+| Embedded H2 2.5.252 / RJDBC0.2-10 / DBI1.4.0 / rJava1.0-18 / Java21.0.9+10-LTS | Exact jar hash verified, prepared native and explicit h2-rjdbc path 2 rows and 125 payload bytes; exact signed BIGINT/DECIMAL text, 2 Patient strict wire/local typed identity view, deterministic replay. | Literal SQL-like bound parameter matched zero rows; row/field/total bounds, callback and cleanup recovery, non-text params and projection refused, changed strategy rejected. Generic DBI sequence refused with zero callbacks, unrelated SQLite class rejected, default SQLite regression passed. No generic JDBC support. |
+
+These outcomes reconfirm existing three configurations on the latest exact integrated chain. Together with prior latest heterogeneous [run 52002562398](https://github.com/f-slg/fhiretl/actions/runs/52002562398) (Postgres/MySQL/Mongo) and independent SQLite/DuckDB stack tests, all eight previously evidenced database configurations have latest-chain evidence in their explicitly bounded scopes. No new database route promotion. No clinical/semantic/profile validation or production readiness claim. No data beyond synthetic fixtures, no FHIR destination writes, no artifact uploads or runtime main/release changes.
