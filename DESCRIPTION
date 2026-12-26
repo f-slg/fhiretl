@@ -1,7 +1,7 @@
 Package: fhiretl
 Type: Package
 Title: Transactional FHIR Analytics and Offline Construction Pipelines
-Version: 0.2.0.9001
+Version: 0.2.0.9002
 Authors@R: person("Ronald Fabricio", "Salas Guerrero",
     email = "fabriciosalasguerrero@gmail.com",
     role = c("aut", "cre", "cph"),

@@ -11,7 +11,7 @@
   \item{batch_size}{Maximum number of rows requested per fetch. The driver may buffer results internally.}
   \item{max_rows}{Maximum rows delivered successfully; exceeding this fails the stream.}
   \item{dry_run}{If TRUE (default), return a redacted plan without sending SQL.}
-  \item{strategy}{Default \code{dbi-bind}; explicitly select experimental \code{h2-rjdbc} for the exact tested embedded H2 2.5.252 JDBC driver and versions only. Requires non-missing scalar text parameters and explicit SQL character projections for returned fields.}
+  \item{strategy}{Default \code{dbi-bind}; explicitly select experimental \code{h2-rjdbc} for the exact tested embedded H2 2.5.252 JDBC driver and versions only. Requires non-missing scalar text parameters and explicit SQL character projections for returned fields. The experimental \code{firebird-rjdbc-local-fixture} strategy is strictly limited to exact synthetic Firebird fixture, loaded JAR digest, fixed local reader/read-only connection, explicit opt-in and fixed SELECT with max two rows.}
 }
 \description{
 Development adapter prototype for streaming approved SELECT queries through DBI.
@@ -21,7 +21,7 @@ data.frame column classes are preserved as supplied. Fetching proceeds in
 bounded batches; the entire result is not accumulated by this function.
 }
 \details{
-The optional h2-rjdbc strategy restricts the connection to the tested embedded H2 memory database and exact RJDBC, rJava, DBI and Java versions, and binds through RJDBC's prepared query submission without SQL interpolation. Other JDBC engines or H2 modes are not established by this test. Use a dedicated database
+The optional h2-rjdbc strategy restricts the connection to the tested embedded H2 memory database and exact RJDBC, rJava, DBI and Java versions, and binds through RJDBC's prepared query submission without SQL interpolation. Other JDBC engines or H2 modes are not established by this test. The Firebird fixture-only strategy uses the same explicit prepare-at-send path but has separate exact fixture/JAR/metadata and projection guards; no generic Firebird or JDBC support. Use a dedicated database
 account with read-only permissions: even SELECT can invoke routines with side
 effects, so the lexical check is not a SQL safety parser. Never pass
 untrusted SQL. The callback can have side effects: unlike etl_run, this

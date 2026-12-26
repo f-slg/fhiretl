@@ -32,6 +32,9 @@ etl_preview_fhir <- function(con, query, mapping, params = list(),
   limits <- .preview_limits(byte_limits)
   expected <- .preview_expected_shas(expected_engine_shas)
   plan$byte_limits <- limits
+  if (strategy == "firebird-rjdbc-local-fixture" &&
+      !setequal(names(expected), c("fhirviews","fhirbuild")))
+    .abort_etl("preview","Firebird fixture preview requires explicit exact engine SHA pins.")
   plan$expected_engine_shas <- expected
   plan$target_fhir_version <- target_fhir_version
   if (dry_run) return(plan)
@@ -53,7 +56,8 @@ etl_preview_fhir <- function(con, query, mapping, params = list(),
   if (!identical(stream[["source_binding", exact = TRUE]], plan[["source_binding", exact = TRUE]]))
     .abort_etl("preview", "Source binding metadata changed between planning and execution.")
   result <- .finish_preview(sources, stream, previous, include_bundle, target_fhir_version)
-  if (strategy == "h2-rjdbc") result$manifest$source_binding <- stream[["source_binding", exact = TRUE]]
+  if (strategy %in% c("h2-rjdbc","firebird-rjdbc-local-fixture"))
+    result$manifest$source_binding <- stream[["source_binding", exact = TRUE]]
   result$source_payload_bytes <- bytes
   result
 }

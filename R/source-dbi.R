@@ -15,8 +15,8 @@
 # this binding strategy to arbitrary JDBC connections.
 .db_source_strategy <- function(strategy) {
   if (!is.character(strategy) || length(strategy) != 1L || is.na(strategy) ||
-      !strategy %in% c("dbi-bind", "h2-rjdbc")) {
-    .abort_etl("source", "Use the explicit dbi-bind or h2-rjdbc source strategy.")
+      !strategy %in% c("dbi-bind", "h2-rjdbc", "firebird-rjdbc-local-fixture")) {
+    .abort_etl("source", "Use the explicit dbi-bind, h2-rjdbc or firebird-rjdbc-local-fixture source strategy.")
   }
   strategy
 }
@@ -58,6 +58,72 @@
        parameter_contract = "scalar-text", projection_contract = "explicit-character-columns")
 }
 
+# Synthetic fixture only, not a generic JDBC or remote Firebird source API.
+.db_firebird_fixture_query <- function() {
+  'SELECT ID AS "id",CAST(BIG_VALUE AS VARCHAR(64)) AS "big",CAST(QTY AS VARCHAR(64)) AS "weight",CAST(EVENT_DATE AS VARCHAR(10)) AS "event_date",NOTE AS "note" FROM SYNTHETIC WHERE ID >= ? ORDER BY ID'
+}
+
+.db_firebird_binding <- function(con, query, params, max_rows) {
+  if (!identical(Sys.getenv("FHIRETL_FIREBIRD_LOCAL_FIXTURE"), "1") ||
+      !identical(unname(Sys.info()[["sysname"]]), "Linux") ||
+      !inherits(con, "JDBCConnection") || !requireNamespace("RJDBC", quietly = TRUE) ||
+      !requireNamespace("rJava", quietly = TRUE) ||
+      !identical(utils::packageDescription("RJDBC")$Version, "0.2-10") ||
+      !identical(utils::packageDescription("rJava")$Version, "1.0-18") ||
+      !identical(utils::packageDescription("DBI")$Version, "1.4.0"))
+    .abort_etl("source", "firebird-rjdbc-local-fixture requires explicit synthetic opt-in and exact tested Linux JDBC bridge.")
+  if (!identical(query, .db_firebird_fixture_query()))
+    .abort_etl("source", "Firebird fixture strategy requires the exact reviewed fixture SELECT.")
+  if (max_rows > 2L)
+    .abort_etl("source", "Firebird fixture strategy requires a row bound at most two.")
+  if (length(params) != 1L || !is.character(params[[1L]]) ||
+      length(params[[1L]]) != 1L || is.na(params[[1L]]) ||
+      nchar(enc2utf8(params[[1L]]), type = "bytes") > 128L)
+    .abort_etl("source", "Firebird fixture strategy requires one bounded nonmissing scalar text parameter.")
+  jc <- methods::slot(con, "jc")
+  md <- .safe({
+    meta <- rJava::.jcall(jc, "Ljava/sql/DatabaseMetaData;", "getMetaData")
+    list(product = rJava::.jcall(meta,"S","getDatabaseProductName"),
+      version = rJava::.jcall(meta,"S","getDatabaseProductVersion"),
+      driver = rJava::.jcall(meta,"S","getDriverName"),
+      driver_version = rJava::.jcall(meta,"S","getDriverVersion"),
+      url = rJava::.jcall(meta,"S","getURL"),
+      user = rJava::.jcall(meta,"S","getUserName"),
+      readonly = rJava::.jcall(jc,"Z","isReadOnly"),
+      java = rJava::.jcall("java/lang/System","S","getProperty","java.runtime.version"))
+  }, "source", "Could not verify the fixed Firebird JDBC fixture metadata.")
+  if (!identical(md$product,"Firebird 5.0") || !identical(md$version,"LI-V5.0.4.1812") ||
+      !identical(md$driver,"Jaybird JCA/JDBC driver") || !identical(md$driver_version,"6.0.7") ||
+      !identical(md$url,"jdbc:firebirdsql://127.0.0.1:13050//var/lib/firebird/data/fixture.fdb") ||
+      !identical(md$user,"FIXTURE_READER") || !isTRUE(md$readonly) ||
+      !identical(md$java,"21.0.9+10-LTS"))
+    .abort_etl("source", "Firebird strategy requires exact fixed loopback fixture, reader identity and read-only connection.")
+  # Verify the jar actually providing the connection class, not just a caller's
+  # unrelated file hash or the driver's claimed version. Never follow URLs.
+  sha <- .safe({
+    clazz <- rJava::.jcall(jc,"Ljava/lang/Class;","getClass")
+    domain <- rJava::.jcall(clazz,"Ljava/security/ProtectionDomain;","getProtectionDomain")
+    code_source <- rJava::.jcall(domain,"Ljava/security/CodeSource;","getCodeSource")
+    location <- rJava::.jcall(code_source,"Ljava/net/URL;","getLocation")
+    if (!identical(rJava::.jcall(location,"S","getProtocol"),"file"))
+      .abort_etl("source","Firebird requires an exact local Jaybird jar.")
+    uri <- rJava::.jcall(location,"Ljava/net/URI;","toURI")
+    path <- rJava::.jcall(uri,"S","getPath")
+    if (!identical(basename(path),"jaybird-6.0.7.jar") ||
+        !utils::file_test("-f",path) || is.na(file.info(path)$size) ||
+        file.info(path)$size <= 0 || file.info(path)$size > 10000000L)
+      .abort_etl("source","Firebird requires an exact bounded local Jaybird jar.")
+    digest::digest(file=path,algo="sha256",serialize=FALSE)
+  }, "source", "Could not fingerprint the loaded local Jaybird driver.")
+  if (!identical(sha,"c0186747e4d56c6083095b722a6da2ae513735c9e6f53c17e48a42f4c4a12158"))
+    .abort_etl("source","Loaded Jaybird jar digest does not match the fixture pin.")
+  list(strategy="firebird-rjdbc-local-fixture",backend="synthetic-loopback-Firebird",
+    product_version=md$version,driver_version=md$driver_version,driver_sha256=sha,
+    RJDBC="0.2-10",rJava="1.0-18",DBI="1.4.0",java=md$java,
+    connection_read_only=TRUE,parameter_contract="one-bounded-scalar-text",
+    projection_contract="fixed-fixture-character-columns")
+}
+
 #' Plan or stream bounded SELECT query batches through DBI
 #' @param con Open source DBI connection; read-only permissions required for execution.
 #' @param query Trusted single SELECT statement using driver-specific placeholders.
@@ -66,7 +132,7 @@
 #' @param batch_size Maximum rows requested per dbFetch call.
 #' @param max_rows Maximum delivered rows before failing closed.
 #' @param dry_run Logical; TRUE returns a plan without submitting SQL.
-#' @param strategy Explicit source binding strategy: default dbi-bind, or experimental h2-rjdbc.
+#' @param strategy Explicit source binding strategy: default dbi-bind, experimental h2-rjdbc or fixed synthetic Firebird fixture only.
 #' @return Redacted plan or an execution summary. No FHIR writes.
 #' @export
 etl_stream_dbi <- function(con, query, params = list(), callback = NULL,
@@ -98,6 +164,8 @@ etl_stream_dbi <- function(con, query, params = list(), callback = NULL,
                parameter_count = length(params),
                batch_size = as.integer(batch_size), max_rows = as.integer(max_rows))
   if (strategy == "h2-rjdbc") plan$source_binding <- .db_h2_binding(con, params)
+  if (strategy == "firebird-rjdbc-local-fixture")
+    plan$source_binding <- .db_firebird_binding(con, query, params, max_rows)
   if (dry_run) return(plan)
   if (!is.function(callback)) {
     .abort_etl("source", "Provide a batch callback before executing the query.")
@@ -105,9 +173,10 @@ etl_stream_dbi <- function(con, query, params = list(), callback = NULL,
   # A SELECT may invoke database routines with side effects. The lexical
   # constraint above is not a security parser. Enforce read-only permissions
   # on the caller-provided database connection; never accept untrusted SQL.
-  result <- if (strategy == "h2-rjdbc") {
+  result <- if (strategy %in% c("h2-rjdbc","firebird-rjdbc-local-fixture")) {
     .safe(DBI::dbSendQuery(con, query, list = unname(params)), "source",
-          "Could not start the reviewed H2 prepared query.")
+          if (strategy == "h2-rjdbc") "Could not start the reviewed H2 prepared query." else
+            "Could not start the fixed Firebird fixture query.")
   } else .safe(DBI::dbSendQuery(con, query), "source",
                "Could not start the reviewed query.")
   on.exit(try(DBI::dbClearResult(result), silent = TRUE), add = TRUE)
@@ -121,9 +190,10 @@ etl_stream_dbi <- function(con, query, params = list(), callback = NULL,
     # Ask for at most one row past the limit to detect truncation rather than
     # silently announcing success for a prefix. Avoid integer overflow.
     to_fetch <- min(batch_size, (as.double(max_rows) - rows) + 1)
-    data <- if (strategy == "h2-rjdbc") {
+    data <- if (strategy %in% c("h2-rjdbc","firebird-rjdbc-local-fixture")) {
       .safe(DBI::dbFetch(result, n = as.integer(to_fetch), block = as.integer(to_fetch)),
-            "source", "Could not fetch an H2 source batch.", batch + 1L)
+            "source", if (strategy == "h2-rjdbc") "Could not fetch an H2 source batch." else
+              "Could not fetch a Firebird fixture source batch.", batch + 1L)
     } else .safe(DBI::dbFetch(result, n = as.integer(to_fetch)), "source",
                  "Could not fetch a source batch.", batch + 1L)
     if (!is.data.frame(data)) {
@@ -133,6 +203,10 @@ etl_stream_dbi <- function(con, query, params = list(), callback = NULL,
         !all(vapply(data, is.character, logical(1)))) {
       .abort_etl("source", "h2-rjdbc requires explicit character projections; cast numeric/decimal/BIGINT columns in reviewed SQL.", batch + 1L)
     }
+    if (strategy == "firebird-rjdbc-local-fixture" &&
+        (!identical(names(data), c("id","big","weight","event_date","note")) ||
+         !all(vapply(data,is.character,logical(1)))))
+      .abort_etl("source","Firebird fixture requires exact explicit character projection schema.",batch+1L)
     current <- .db_schema(data)
     if (is.null(schema)) schema <- current
     if (!identical(schema, current)) {

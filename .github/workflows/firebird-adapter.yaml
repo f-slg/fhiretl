@@ -1,0 +1,103 @@
+name: Guarded Firebird local fixture adapter R4 QA
+on:
+  push:
+    branches: ['experiment/firebird-rjdbc-local']
+    paths: ['.github/workflows/firebird-adapter.yaml','tests/integration/firebird-adapter.R','R/**','DESCRIPTION','man/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      FHIRETL_FIREBIRD_TEST: '1'
+      FHIRETL_FIREBIRD_LOCAL_FIXTURE: '1'
+      FHIRETL_EXPECT_FHIRCORE_SHA: 'af19c2e66c9910ada47d05b273dc464cea5b518f'
+      FHIRETL_EXPECT_FHIRBUILD_SHA: '5d9c4b6a7c03db4170782bd53c7e37a344498c77'
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: '8c5f4805699398f66080965fe4de7cf87510d8de'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve official exact Firebird release image digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=firebirdsql/firebird@sha256:f3544a24d9dfec32ae58ad29445bf772c8bbc33a6583f62c444bd7bb4b5793cf
+          docker pull --platform linux/amd64 "$ref"
+          [[ "$ref" =~ ^firebirdsql/firebird@sha256:[0-9a-f]{64}$ ]]
+          echo "FIREBIRD_EXACT_IMAGE=$ref"
+          docker run -d --name fhiretl-firebird --memory 2g --cpus 2 \
+            -p 127.0.0.1:13050:3050 -e FIREBIRD_ROOT_PASSWORD=synthetic-root \
+            -e FIREBIRD_DATABASE=fixture.fdb -e FIREBIRD_DATABASE_DEFAULT_CHARSET=UTF8 "$ref"
+          ready=0
+          for i in {1..45}; do
+            if printf "SELECT 1 FROM RDB\$DATABASE;\nQUIT;\n" | docker exec -i fhiretl-firebird /opt/firebird/bin/isql -b -q -user SYSDBA -password synthetic-root localhost:/var/lib/firebird/data/fixture.fdb >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker exec -i fhiretl-firebird /opt/firebird/bin/isql -b -q -user SYSDBA -password synthetic-root localhost:/var/lib/firebird/data/fixture.fdb < tests/integration/firebird-fixture.sql
+      - name: Verify official Jaybird release bytes from publisher asset digest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --proto '=https' --max-time 60 -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/repos/FirebirdSQL/jaybird/releases/tags/v6.0.7 -o "$RUNNER_TEMP/jaybird-release.json"
+          python3 - <<'PY'
+          import json,pathlib,os,re,subprocess,hashlib,zipfile
+          t=pathlib.Path(os.environ["RUNNER_TEMP"])
+          data=json.loads((t/"jaybird-release.json").read_text())
+          assets=[a for a in data["assets"] if a["name"]=="jaybird-6.0.7.zip"]
+          assert len(assets)==1
+          a=assets[0]
+          url=a["browser_download_url"]
+          assert url=="https://github.com/FirebirdSQL/jaybird/releases/download/v6.0.7/jaybird-6.0.7.zip"
+          expected=a.get("digest","")
+          assert expected=="sha256:137cfb70e260ddde7d5b5459651897226a06d861e3256133834675798261a18b"
+          archive=t/"jaybird-6.0.7.zip"
+          subprocess.run(["curl","-fsSL","--proto","=https","--proto-redir","=https","--max-time","120","--max-filesize",str(30*1024**2),url,"-o",str(archive)],check=True)
+          assert "sha256:"+hashlib.sha256(archive.read_bytes()).hexdigest()==expected
+          with zipfile.ZipFile(archive) as z:
+              found=[x for x in z.infolist() if pathlib.PurePosixPath(x.filename).name=="jaybird-6.0.7.jar"]
+              assert len(found)==1 and found[0].file_size<10*1024**2
+              jar=t/"jaybird-6.0.7.jar"
+              jar.write_bytes(z.read(found[0]))
+          sha=hashlib.sha256(jar.read_bytes()).hexdigest()
+          assert sha=="c0186747e4d56c6083095b722a6da2ae513735c9e6f53c17e48a42f4c4a12158"
+          print("JAYBIRD_VENDOR_ARCHIVE_SHA",expected,"JAR_SHA",sha)
+          with open(os.environ["GITHUB_ENV"],"a") as env:
+              env.write(f"JAYBIRD_JAR={jar}\nJAYBIRD_SHA={sha}\n")
+          archive.unlink()
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Configure pinned Java runtime
+        run: sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+      - name: Install exact JDBC R bridge and integrated candidate
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes","DBI","digest","rJava","RJDBC","jsonlite","RSQLite","xml2","testthat"))
+          stopifnot(identical(packageDescription("DBI")[["Version"]],"1.4.0"),
+            identical(packageDescription("rJava")[["Version"]],"1.0-18"),
+            identical(packageDescription("RJDBC")[["Version"]],"0.2-10"))
+          pins <- c(fhirviews=Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA"),fhircore=Sys.getenv("FHIRETL_EXPECT_FHIRCORE_SHA"),fhirbuild=Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA"))
+          for (p in names(pins)) {
+            remotes::install_github(paste0("f-slg/",p),ref=pins[[p]],dependencies=NA,upgrade="never",build_vignettes=FALSE,auth_token=Sys.getenv("GITHUB_PAT"))
+            stopifnot(identical(packageDescription(p)[["RemoteSha"]],pins[[p]]))
+          }
+      - name: Verify actual guarded Firebird fixture R4 preview
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/firebird-adapter.R
+          Rscript -e 'library(fhiretl); testthat::test_file("tests/testthat/test-firebird-guard.R",stop_on_failure=TRUE)'
+      - name: Remove isolated local fixture
+        if: always()
+        run: docker rm -f -v fhiretl-firebird || true

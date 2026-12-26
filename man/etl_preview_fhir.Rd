@@ -20,7 +20,7 @@ etl_preview_fhir(con, query, mapping, params = list(),
 \item{include_bundle}{If TRUE, include the raw collection JSON; default FALSE.}
 \item{byte_limits}{Named numeric vector of positive byte limits: field, document, batch and total. Measured after driver fetch, before accumulating sources.}
 \item{expected_engine_shas}{Optional named exact Git SHAs for fhirbuild and/or fhirviews; checked before execution.}
-\item{strategy}{Default \code{dbi-bind}; explicit experimental \code{h2-rjdbc} supports only the exact tested embedded H2 memory connection, scalar text parameters and explicit SQL character projections. The source binding metadata must match the preceding manifest.}
+\item{strategy}{Default \code{dbi-bind}; explicit experimental \code{h2-rjdbc} supports only the exact tested embedded H2 memory connection, scalar text parameters and explicit SQL character projections. The experimental \code{firebird-rjdbc-local-fixture} requires fixed synthetic fixture-only metadata, exact loaded driver bytes, explicit engine SHA pins and maximum two rows. The source binding metadata must match the preceding manifest.}
 \item{target_fhir_version}{R4 or 4.0.1 only. Other releases are rejected before querying.}
 }
 \value{Redacted source plan or offline preview with manifest and comparison status.}
