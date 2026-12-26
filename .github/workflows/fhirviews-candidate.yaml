@@ -19,6 +19,8 @@ jobs:
           r-version: release
           use-public-rspm: true
       - name: Install exact fhirviews candidate and local test dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
         shell: Rscript {0}
         run: |
           install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
@@ -26,7 +28,8 @@ jobs:
           expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
           remotes::install_github("f-slg/fhirviews", ref = expected,
                                   dependencies = NA, upgrade = "never",
-                                  build_vignettes = FALSE)
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
           got <- utils::packageDescription("fhirviews")$RemoteSha
           stopifnot(identical(got, expected))
           cat("Pinned fhirviews version:", as.character(packageVersion("fhirviews")),
