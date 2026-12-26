@@ -22,7 +22,7 @@ rights, contributor consent, author contact and package naming before release.
   for this preflight; not a replacement for final submission checks.
 - A separate release-dependency fallback lane deliberately uses fhirviews
   0.5.1 from CRAN with fhirbuild absent, optional tests conditional; any missing
-  Suggests note is an explicit release blocker, not a passing CRAN verdict.
+  Suggests information/NOTE is an explicit release blocker, not a passing CRAN verdict.
 - H2 integration and database/HTTP labs are separate CI evidence, never run
   during package check. No JAR downloaded by package installation/use.
   RJDBC/rJava remain optional dependencies; changing default driver strategy
@@ -44,3 +44,9 @@ rights, contributor consent, author contact and package naming before release.
    dependency availability, fully verify package name history against CRAN
    and Bioconductor, final tarball and submission checklist. No claims of
    acceptance or clinical certification.
+
+Initial staged and fallback check at 105d642 had no errors or warnings,
+two NOTEs (development version and missing Pandoc). Pandoc is added to
+remove the avoidable documentation check NOTE. The fallback explicitly
+reported fhirbuild unavailable (INFO), no runtime failure. Source tarballs
+were approximately 37 kB and passed the contents guard; no uploads.
