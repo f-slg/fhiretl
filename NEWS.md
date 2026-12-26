@@ -18,9 +18,10 @@
 - Include independent digest-pinned disposable HAPI roundtrip and surveillance
   lab scripts; no live exported transport or clinical validation claim.
 - Consolidated CI combines previously tested source and mock configurations.
-- Include offline evidence registry (32 routes; 7 prior DB-preview configurations,
-  1 local file-analytics route, 24 planned). ClickHouse static official ODBC
-  SELECT evidence only; no prepared binding claim. H2 direct adapter planned.
+- Include offline evidence registry (32 routes; 8 DB-preview configurations,
+  1 local file-analytics route, 23 planned). ClickHouse static official ODBC
+  SELECT evidence only; no prepared binding claim. H2 explicit pinned
+  embedded strategy only, no generic JDBC support.
 - Candidate dependency regression pins fhircore and consolidated fhirbuild.
   Bulk Data/incremental replication, production destinations, institutional
   scoped identity, security and full profile validation remain pending.

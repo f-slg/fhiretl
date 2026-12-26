@@ -2,7 +2,7 @@
 \alias{etl_stream_dbi}
 \title{Plan or stream bounded DBI SELECT query batches}
 \usage{etl_stream_dbi(con, query, params = list(), callback = NULL,
-  batch_size = 1000L, max_rows = 100000L, dry_run = TRUE)}
+  batch_size = 1000L, max_rows = 100000L, dry_run = TRUE, strategy = "dbi-bind")}
 \arguments{
   \item{con}{Open DBI source connection. The caller must enforce read-only permissions before execution.}
   \item{query}{Trusted single SELECT statement using the driver's bound placeholders; no semicolons.}
@@ -11,6 +11,7 @@
   \item{batch_size}{Maximum number of rows requested per fetch. The driver may buffer results internally.}
   \item{max_rows}{Maximum rows delivered successfully; exceeding this fails the stream.}
   \item{dry_run}{If TRUE (default), return a redacted plan without sending SQL.}
+  \item{strategy}{Default \code{dbi-bind}; explicitly select experimental \code{h2-rjdbc} for the exact tested embedded H2 2.5.252 JDBC driver and versions only. Requires non-missing scalar text parameters and explicit SQL character projections for returned fields.}
 }
 \description{
 Development adapter prototype for streaming approved SELECT queries through DBI.
@@ -20,8 +21,7 @@ data.frame column classes are preserved as supplied. Fetching proceeds in
 bounded batches; the entire result is not accumulated by this function.
 }
 \details{
-Only SQLite has a synthetic test in this package at present. Other drivers
-require integration testing before claiming support. Use a dedicated database
+The optional h2-rjdbc strategy restricts the connection to the tested embedded H2 memory database and exact RJDBC, rJava, DBI and Java versions, and binds through RJDBC's prepared query submission without SQL interpolation. Other JDBC engines or H2 modes are not established by this test. Use a dedicated database
 account with read-only permissions: even SELECT can invoke routines with side
 effects, so the lexical check is not a SQL safety parser. Never pass
 untrusted SQL. The callback can have side effects: unlike etl_run, this

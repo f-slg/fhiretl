@@ -1,6 +1,6 @@
 # Source connector roadmap and evidence matrix
 
-The registry adds **planning, not new source execution**. Evidence comes from exact successful synthetic tests on linked commits/configurations, not all versions of each engine or the entire current dependency stack. 28 database engine routes and four file-source types; seven engines have prior synthetic DB-preview evidence, one file route has local FHIR analytics evidence, 24 routes remain planned.
+The registry adds **planning, not new source execution**. Evidence comes from exact successful synthetic tests on linked commits/configurations, not all versions of each engine or the entire current dependency stack. 28 database engine routes and four file-source types; eight engines have synthetic DB-preview evidence, one file route has local FHIR analytics evidence, 23 routes remain planned.
 
 ## Evidence by route
 
@@ -37,7 +37,7 @@ The registry adds **planning, not new source execution**. Evidence comes from ex
 | Parquet | file / file_arrow | [arrow / DuckDB](https://arrow.apache.org/docs/dev/r/articles/dataset.html) | Planned | File source, not database. Fix projection/schema/partitions, decimal/date typed values and content hashes. |
 | CSV | file / file_csv | [arrow / explicit R parser](https://arrow.apache.org/docs/dev/r/articles/dataset.html) | Planned | File source, not database. Explicit UTF-8/schema/delimiter, no automatic floating coercion, malformed row quarantine. |
 | FHIR R4 NDJSON / gzip | file / file_ndjson | [base R; jsonlite](https://hl7.org/fhir/R4/nd-json.html) | [verified_file_analytics](https://github.com/f-slg/fhiretl/actions/runs/51964897270) | Local FHIR R4 analytics to SQLite; not tabular-to-FHIR or database-source preview. |
-| H2 | embedded_analytics / dbi_jdbc | [RJDBC; H2 JDBC](https://www.h2database.com/html/main.html) | Planned | Native prepared-at-send RJDBC fixture [characterization](https://github.com/f-slg/fhiretl/actions/runs/51979315804) passed, current direct generic DBI bind path failed. Separate adapter required; not a supported direct preview. |
+| H2 | embedded_analytics / dbi_jdbc | [RJDBC 0.2-10; H2 2.5.252](https://www.h2database.com/html/main.html) | [verified_db_preview](https://github.com/f-slg/fhiretl/actions/runs/51980553306) | Only explicit strategy=h2-rjdbc for embedded H2 memory; exact DBI/rJava/Java versions, text binds/projections, bounds and replay. Generic DBI bind path and other JDBC engines not verified. |
 
 ## Connection and trust boundaries
 

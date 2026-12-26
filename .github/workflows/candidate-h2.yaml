@@ -1,0 +1,68 @@
+name: Consolidated H2 RJDBC regression
+on:
+  push:
+    branches: ['candidate/0.1.0-h2']
+permissions:
+  contents: read
+concurrency:
+  group: fhiretl-candidate-h2
+  cancel-in-progress: true
+jobs:
+  embedded-h2:
+    if: github.repository == 'f-slg/fhiretl' && github.ref == 'refs/heads/candidate/0.1.0-h2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Configure R against pinned JDK
+        shell: bash
+        run: sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+      - name: Install pinned open JDBC driver and baseline candidate
+        shell: Rscript {0}
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          install.packages(c("remotes", "rcmdcheck", "digest", "jsonlite", "RSQLite", "mongolite", "httr2", "xml2", "testthat"))
+          remotes::install_version("DBI", version = "1.4.0", upgrade = "never")
+          remotes::install_version("rJava", version = "1.0-18", upgrade = "never")
+          remotes::install_version("RJDBC", version = "0.2-10", upgrade = "never")
+          remotes::install_github("f-slg/fhirviews@672ada20e29a878cd34ea05a5efcc4d6674c1f09", upgrade = "never")
+          remotes::install_github("f-slg/fhircore@05c2a73b8d82678a2fbaabf9ca66baee63d4e351", upgrade = "never")
+          remotes::install_github("f-slg/fhirbuild@aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3", upgrade = "never")
+          stopifnot(identical(utils::packageDescription("fhircore")$RemoteSha, "05c2a73b8d82678a2fbaabf9ca66baee63d4e351"),
+                    identical(utils::packageDescription("fhirbuild")$RemoteSha, "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3"),
+                    identical(utils::packageDescription("fhirviews")$RemoteSha, "672ada20e29a878cd34ea05a5efcc4d6674c1f09"))
+          stopifnot(system2(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", ".")) == 0L)
+      - name: Verify official Maven jar bytes and test local H2
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version 2>&1 | tee "$RUNNER_TEMP/h2-java-version.txt"
+          grep -F '21.0.9+10' "$RUNNER_TEMP/h2-java-version.txt"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          jar="$work/h2-2.5.252.jar"
+          url="https://repo.maven.apache.org/maven2/com/h2database/h2/2.5.252/h2-2.5.252.jar"
+          # Actual digest from H2 vendor release metadata, not an invented hash.
+          sha=90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20
+          if curl --fail --silent --show-error --proto '=https' --max-time 120 --max-filesize 10000000 --output "$jar" "$url"; then
+            echo "H2 jar source: official Maven Central"
+          else
+            echo "Maven download unavailable; use exact vendor release asset with same recorded SHA-256"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 4 --max-time 120 --max-filesize 10000000 --output "$jar" "https://github.com/h2database/h2database/releases/download/version-2.5.252/h2-2.5.252.jar"
+          fi
+          printf '%s  %s\n' "$sha" "$jar" | sha256sum --check -
+          FHIRETL_H2_TEST=1 H2_JAR="$jar" H2_EXPECTED_SHA="$sha" Rscript tests/integration/h2-rjdbc.R
+      - name: Full package and generic SQLite regression check
+        shell: Rscript {0}
+        run: rcmdcheck::rcmdcheck(args = "--no-manual", error_on = "warning")

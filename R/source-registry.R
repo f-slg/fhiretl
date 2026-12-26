@@ -33,10 +33,10 @@ etl_source_registry <- function() {
     "Prepared binding, timezone and production fetch/cancellation are not verified.")
   result <- rbind(result, data.frame(
     source = "h2", label = "H2", category = "embedded_analytics", interface = "dbi_jdbc",
-    driver_route = "RJDBC; H2 JDBC (planned direct adapter)", connection_class = "",
-    status = "planned", entrypoint = "none", priority = "P2",
+    driver_route = "RJDBC 0.2-10; embedded H2 2.5.252", connection_class = "JDBCConnection",
+    status = "verified_db_preview", entrypoint = "etl_stream_dbi / etl_preview_fhir (strategy=h2-rjdbc)", priority = "P2",
     driver_documentation = "https://www.h2database.com/html/main.html",
-    evidence_url = "", test_scope_or_next_gate = "Native prepared-at-send RJDBC fixture characterized; direct current DBI bind API failed. Requires separate adapter, not verified direct preview.",
+    evidence_url = "https://github.com/f-slg/fhiretl/actions/runs/51980553306", test_scope_or_next_gate = "Explicit h2-rjdbc only: embedded H2 memory, pinned DBI 1.4.0/RJDBC 0.2-10/rJava 1.0-18/Java 21.0.9+10; text binds and projections, bounds/replay. Generic dbi-bind and other JDBC engines unverified.",
     stringsAsFactors = FALSE))
   result$db_preview_verified <- result$status == "verified_db_preview"
   result$file_analytics_verified <- result$status == "verified_file_analytics"
@@ -76,7 +76,7 @@ etl_source_plan <- function(source, connection = NULL, require_verified = FALSE)
     # This cannot establish database identity: mysql and mariadb share class.
     # Deliberately do not use dbIsValid, dbGetInfo, print, or credential APIs.
     if (!inherits(connection, row$connection_class) ||
-        (row$interface %in% c("dbi", "dbi_odbc") && !inherits(connection, "DBIConnection")))
+        (row$interface %in% c("dbi", "dbi_odbc", "dbi_jdbc") && !inherits(connection, "DBIConnection")))
       stop("Connection class differs from the recorded source route.", call. = FALSE)
     checked <- TRUE
   }

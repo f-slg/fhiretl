@@ -109,10 +109,11 @@ all datatype, driver, platform or production behavior.
 | MySQL | Community 8.4.5 + RMariaDB 1.4.0, separately tested unsigned BIGINT/DECIMAL/UTC TIMESTAMP |
 | MongoDB | 7.0.16 + mongolite 4.1.0, selected Extended JSON wrappers, bounds and replay |
 | ClickHouse | 26.8.76.5 + official ODBC 1.7.0 / R odbc 1.7.2, static SELECT (binding not tested), UInt64/Decimal128 text and bounded replay; [prior source CI](https://github.com/f-slg/fhiretl/actions/runs/51978418791) |
-| Oracle / SQL Server / H2 | **Not verified**; separate environments and driver contracts |
+| H2 | 2.5.252 embedded in-memory only, explicit `strategy = 'h2-rjdbc'`, RJDBC 0.2-10 / rJava 1.0-18 / DBI 1.4.0 / Temurin 21.0.9+10; text binds/projections, bounds/replay. Other JDBC engines not verified. |
+| Oracle / SQL Server | **Not verified**; separate environments and driver contracts |
 
 Use `etl_source_registry()` and `etl_source_plan()` for static planning of
-32 routes (7 prior DB-preview evidence, 1 local file analytics, 24 planned).
+32 routes (8 DB-preview evidence, 1 local file analytics, 23 planned).
 These functions do not connect, acquire credentials or authorize execution.
 See [source registry](docs/connector-registry.md).
 
