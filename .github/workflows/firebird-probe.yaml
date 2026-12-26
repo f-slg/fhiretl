@@ -1,0 +1,86 @@
+name: Firebird official local JDBC capability probe
+on:
+  push:
+    branches: ['experiment/firebird-rjdbc-local']
+    paths: ['.github/workflows/firebird-probe.yaml','tests/integration/firebird-probe.R','tests/integration/firebird-fixture.sql']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      FHIRETL_FIREBIRD_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve official exact Firebird release image digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=firebirdsql/firebird:5.0.4-trixie
+          docker pull --platform linux/amd64 "$tag"
+          ref="$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')"
+          [[ "$ref" =~ ^firebirdsql/firebird@sha256:[0-9a-f]{64}$ ]]
+          echo "FIREBIRD_EXACT_IMAGE=$ref"
+          docker run -d --name fhiretl-firebird --memory 2g --cpus 2 \
+            -p 127.0.0.1:13050:3050 -e FIREBIRD_ROOT_PASSWORD=synthetic-root \
+            -e FIREBIRD_DATABASE=fixture.fdb -e FIREBIRD_DATABASE_DEFAULT_CHARSET=UTF8 "$ref"
+          ready=0
+          for i in {1..45}; do
+            if printf "SELECT 1 FROM RDB\$DATABASE;\nQUIT;\n" | docker exec -i fhiretl-firebird /opt/firebird/bin/isql -b -q -user SYSDBA -password synthetic-root localhost:/var/lib/firebird/data/fixture.fdb >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker exec -i fhiretl-firebird /opt/firebird/bin/isql -b -q -user SYSDBA -password synthetic-root localhost:/var/lib/firebird/data/fixture.fdb < tests/integration/firebird-fixture.sql
+      - name: Verify official Jaybird release bytes from publisher asset digest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --proto '=https' --max-time 60 -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/repos/FirebirdSQL/jaybird/releases/tags/v6.0.7 -o "$RUNNER_TEMP/jaybird-release.json"
+          python3 - <<'PY'
+          import json,pathlib,os,re,subprocess,hashlib,zipfile
+          t=pathlib.Path(os.environ["RUNNER_TEMP"])
+          data=json.loads((t/"jaybird-release.json").read_text())
+          assets=[a for a in data["assets"] if a["name"]=="jaybird-6.0.7.zip"]
+          assert len(assets)==1
+          a=assets[0]
+          url=a["browser_download_url"]
+          assert url=="https://github.com/FirebirdSQL/jaybird/releases/download/v6.0.7/jaybird-6.0.7.zip"
+          expected=a.get("digest","")
+          assert re.fullmatch("sha256:[0-9a-f]{64}",expected)
+          archive=t/"jaybird-6.0.7.zip"
+          subprocess.run(["curl","-fsSL","--proto","=https","--proto-redir","=https","--max-time","120","--max-filesize",str(30*1024**2),url,"-o",str(archive)],check=True)
+          assert "sha256:"+hashlib.sha256(archive.read_bytes()).hexdigest()==expected
+          with zipfile.ZipFile(archive) as z:
+              found=[x for x in z.infolist() if pathlib.PurePosixPath(x.filename).name=="jaybird-6.0.7.jar"]
+              assert len(found)==1 and found[0].file_size<10*1024**2
+              jar=t/"jaybird-6.0.7.jar"
+              jar.write_bytes(z.read(found[0]))
+          sha=hashlib.sha256(jar.read_bytes()).hexdigest()
+          print("JAYBIRD_VENDOR_ARCHIVE_SHA",expected,"JAR_SHA",sha)
+          with open(os.environ["GITHUB_ENV"],"a") as env:
+              env.write(f"JAYBIRD_JAR={jar}\nJAYBIRD_SHA={sha}\n")
+          archive.unlink()
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Configure pinned Java runtime
+        run: sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+      - name: Install exact JDBC R bridge only
+        shell: Rscript {0}
+        run: |
+          install.packages(c("DBI","digest","rJava","RJDBC"))
+      - name: Probe actual fixture reader metadata, bound query and driver behavior
+        run: Rscript tests/integration/firebird-probe.R
+      - name: Remove isolated local fixture
+        if: always()
+        run: docker rm -f -v fhiretl-firebird || true
