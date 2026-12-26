@@ -27,3 +27,14 @@ updates, ETags/returned resource history, profiles and terminology, then
 integrate fhirviews client with explicit safe transport and scoped OAuth. A
 live production endpoint remains blocked. Sources:
 https://hl7.org/fhir/R4/bundle.html and https://hl7.org/fhir/R4/http.html.
+
+Execution additionally requires an explicit fixture environment flag, an
+allowlisted minimal synthetic demo Patient resource, fixed mock version and
+synthetic conditional identifier, plus a dedicated fixture sentinel response
+header before POST. A loopback address could otherwise be a real local server
+or a tunnel. The mock sentinel is a test gate, not cryptographic authentication.
+Paths and URLs are rejected as JSON input before parsing. Literal response
+text that is not a JSON object is treated as uncertain, never dereferenced.
+Future integration delegates FHIR transport to fhirviews only after confirming
+its exact tested API and retry semantics; this mock transport is not a
+permanent competing FHIR client.

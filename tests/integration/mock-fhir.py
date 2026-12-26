@@ -9,6 +9,8 @@ class Handler(BaseHTTPRequestHandler):
         data = json.dumps(value).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/fhir+json")
+        if not self.path.startswith("/nosentinel"):
+            self.send_header("X-Fhiretl-Synthetic-Mock", "fhiretl-mock-v1")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -50,6 +52,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/ambiguous":
             self.send_json(503, {"resourceType": "OperationOutcome", "issue": [
                 {"severity":"error", "code":"exception", "diagnostics":"SYNTHETIC_SECRET"}]})
+            return
+        if path == "/nonjson":
+            data = b"https://example.invalid/not-json"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
         if path == "/redirect":
             self.send_response(307)

@@ -8,9 +8,10 @@
     all(vapply(x, .dest_unique, logical(1)))
 }
 .dest_parse <- function(raw) {
-  if (!.dest_text(raw) || nchar(raw, type = "bytes") > 5e6)
-    .abort_etl("destination", "JSON must be a single string of at most 5 MB.")
-  x <- .safe(jsonlite::fromJSON(raw, simplifyVector = FALSE), "destination", "Invalid JSON.")
+  if (!.dest_text(raw) || nchar(raw, type = "bytes") > 5e6 ||
+      !startsWith(trimws(raw), "{"))
+    .abort_etl("destination", "JSON must be literal object text of at most 5 MB.")
+  x <- .safe(jsonlite::parse_json(raw, simplifyVector = FALSE), "destination", "Invalid JSON.")
   if (!.dest_object(x) || !.dest_unique(x))
     .abort_etl("destination", "JSON object keys must be unique.")
   x
@@ -89,7 +90,8 @@
     if (!is.null(body)) req <- httr2::req_body_raw(req, charToRaw(enc2utf8(body)), "application/fhir+json")
     resp <- httr2::req_perform(req)
     raw <- httr2::resp_body_string(resp)
-    list(code = httr2::resp_status(resp), json = if (nchar(raw, type = "bytes") <= 5e6)
+    list(code = httr2::resp_status(resp),
+         mock_sentinel = httr2::resp_header(resp, "X-Fhiretl-Synthetic-Mock"), json = if (nchar(raw, type = "bytes") <= 5e6)
       tryCatch(.dest_parse(raw), error = function(e) NULL) else NULL)
   })), error = function(e) NULL)
 }
@@ -116,6 +118,21 @@ etl_transaction_preview <- function(bundle_json, base_url, execute = FALSE,
   # Hard gate: never contact a remote or real FHIR destination in this prototype.
   if (!startsWith(base, "http://127.0.0.1:"))
     .abort_etl("destination", "Execution is restricted to a disposable HTTP loopback test service.")
+  if (!identical(Sys.getenv("FHIRETL_MOCK_DESTINATION"), "1"))
+    .abort_etl("destination", "Set the isolated mock fixture flag before test execution.")
+  # Synthetic-only fence for independently verified mock writes. No names,
+  # identifiers, clinical attributes, arbitrary condition values or other
+  # resources can reach even a local/tunneled service.
+  for (e in bundle$entry) {
+    r <- e$resource
+    q <- e$request
+    synthetic_cond <- paste0("Patient?identifier=https%3A%2F%2Fexample.invalid%2Fids%7C", r$id)
+    if (!identical(r$resourceType, "Patient") || !grepl("^demo(-[a-z0-9-]+)?$", r$id) ||
+        !setequal(names(r), c("resourceType", "id")) ||
+        !identical(q$ifMatch, 'W/"1"') ||
+        !q$url %in% c(paste0("Patient/", r$id), synthetic_cond))
+      .abort_etl("destination", "Only minimal synthetic demo Patient entries may be executed.")
+  }
   if (!requireNamespace("httr2", quietly = TRUE))
     .abort_etl("destination", "Install httr2 for the loopback transport.")
   for (attempt in 1:2) {
@@ -125,6 +142,7 @@ etl_transaction_preview <- function(bundle_json, base_url, execute = FALSE,
     if (attempt == 1L) Sys.sleep(0.2)
   }
   if (is.null(meta) || meta$code != 200L ||
+      !identical(meta$mock_sentinel, "fhiretl-mock-v1") ||
       !isTRUE(tryCatch(.dest_capable(meta$json, rows), error = function(e) FALSE))) {
     plan$status <- "capability-blocked"
     return(plan)
