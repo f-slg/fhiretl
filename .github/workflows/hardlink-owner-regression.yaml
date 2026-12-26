@@ -1,0 +1,43 @@
+name: Persistent ledger Linux hardlink and ownership guard
+on:
+  push:
+    branches: ['fix/persistent-ledger-hardlink-owner']
+    paths: ['R/incremental-file.R','man/etl_incremental_file_events.Rd','tests/integration/hardlink-owner-probe.R','tests/integration/hardlink-contention-regression.R','tools/hardlink-owner-regression.sh','.github/workflows/hardlink-owner-regression.yaml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: f-slg/fhirviews
+          ref: 364106e780db7719f5d8e84be09b21ceddd60be9
+          path: qa-views-source
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Stage focused dependencies before isolation
+        run: |
+          Rscript -e 'install.packages(c("cli","httr2","jsonlite","rlang","V8","DBI","digest","RSQLite","testthat")); stopifnot(all(vapply(c("cli","httr2","jsonlite","rlang","V8","DBI","digest","RSQLite","testthat"),requireNamespace,logical(1),quietly=TRUE)))'
+      - name: Exact source and isolated owner/link/crash/contention tests
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          host="$(readlink /proc/self/ns/net)"
+          sudo unshare --net --fork -- bash -c '
+            set -euo pipefail
+            [[ "$(readlink /proc/self/ns/net)" != "$1" ]]
+            [[ "$(ip -o link show | awk -F"[: ]+" '\''{print $2}'\'')" == lo ]]
+            [[ -z "$(ip -o route show)" && -z "$(ip -6 -o route show)" ]]
+            echo "Verified isolated separate-process synthetic ledger namespace: loopback only, no routes"
+            shift
+            user="$1"; shift
+            exec runuser -u "$user" -- env PATH="$1" HOME="$2" R_LIBS_USER="$3" LANG=C.UTF-8 TZ=UTC bash "$4/tools/hardlink-owner-regression.sh" "$4"
+          ' _ "$host" "$USER" "$PATH" "$HOME" "${R_LIBS_USER:-}" "$root"

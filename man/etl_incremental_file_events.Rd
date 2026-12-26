@@ -29,7 +29,7 @@ commit. Inspect actual durable state and re-plan if changed.}
 in-memory incremental and full snapshot APIs remain unchanged.}
 \details{Requires explicit FHIRETL_PERSISTENT_SYNTHETIC=1, Linux, canonical
 /tmp, private newly created directory and regular local bounded ledger file.
-No arbitrary path, traversal, URL, symbolic link, pre-existing directory
+No arbitrary path, traversal, URL, symbolic or hard link, pre-existing directory
 overwrite, attached database, arbitrary SQL or loadable extension API. SQLite
 file opened read/write without creation after initialization; validates
 application_id ownership magic, user_version, DELETE journal mode, expected
@@ -46,7 +46,7 @@ Explicit delete remains quarantined; absence is not deletion. All four
 metadata tables and checkpoint committed atomically in this bounded fixture.
 An interrupted pre-COMMIT writer and lost acknowledgement are distinct:
 inspect actual reopened checkpoint, do not retry stale plans. If ownership or
-integrity cannot be verified, refuse automatic repair or overwrite. File
+integrity cannot be verified, refuse automatic repair or overwrite. GNU/Linux fixed stat and id metadata checks require directory and file effective UID ownership, regular ledger/hot journal with one hard link, and matching directory and ledger pathname identity before/after open. A hot journal may disappear through SQLite recovery; if present, ownership/link count checked before open. Unknown metadata refuses. These checks are not bound to SQLite's opened descriptor and cannot defeat all same-UID TOCTOU or coordinated tamper. File
 size limited to 64 MiB each for ledger and hot journal. Private temporary
 fixture only; no power-loss/hardware durability, multiwriter, clinical or
 institutional certification claim.}

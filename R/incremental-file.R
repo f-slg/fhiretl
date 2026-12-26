@@ -3,6 +3,49 @@
 .inc_file_magic <- 1179208753L # ASCII FIL1
 .inc_file_schema <- 1L
 .inc_file_max_bytes <- 64L * 1024L * 1024L
+# Linux fixture-only pathname metadata, not an opened-descriptor attestation.
+# Fixed GNU stat (does not dereference links by default), fixed effective UID
+# command and strictly scoped path regex; no caller-controlled shell/options.
+.inc_file_command <- function(command,args) {
+  if (!utils::file_test("-f",command)||file.access(command,mode=1L)!=0L)
+    .abort_etl("incremental-file","Required Linux file metadata tool unavailable.")
+  x <- tryCatch(suppressWarnings(system2(command,args,stdout=TRUE,stderr=FALSE)),
+                error=function(e) character())
+  if (length(x)!=1L||is.na(x)||!is.null(attr(x,"status")))
+    .abort_etl("incremental-file","Could not establish exact Linux file metadata.")
+  x
+}
+.inc_file_uid <- function() {
+  uid <- .inc_file_command("/usr/bin/id","-u")
+  if (!grepl("^[0-9]+\\z",uid,perl=TRUE))
+    .abort_etl("incremental-file","Could not establish effective UID.")
+  uid
+}
+.inc_file_stat <- function(path,uid,kind) {
+  if (!.inc_scalar(path,"^/tmp/fhiretl-synthetic-ledger-[A-Za-z0-9]{8,40}(/ledger\\.sqlite(-journal)?)?\\z") ||
+      !kind %in% c("directory","file"))
+    .abort_etl("incremental-file","Internal fixture metadata path is outside contract.")
+  line <- .inc_file_command("/usr/bin/stat",c("--format=%d:%i:%u:%h:%f","--",shQuote(path)))
+  if (!grepl("^[0-9]+:[0-9]+:[0-9]+:[0-9]+:[0-9a-fA-F]+\\z",line,perl=TRUE))
+    .abort_etl("incremental-file","Unrecognized Linux file metadata.")
+  fields <- strsplit(line,":",fixed=TRUE)[[1L]]
+  mode <- suppressWarnings(strtoi(fields[[5L]],base=16L))
+  expected_type <- if(kind=="directory")16384L else 32768L
+  if (is.na(mode)||bitwAnd(mode,61440L)!=expected_type||
+      bitwAnd(mode,63L)!=0L||!identical(fields[[3L]],uid))
+    .abort_etl("incremental-file","Fixture metadata requires expected file type, private permissions and effective UID ownership.")
+  if (kind=="file"&&!identical(fields[[4L]],"1"))
+    .abort_etl("incremental-file","Hard links are not permitted; fixture files must have link count one.")
+  # Device/inode identifiers are strings; avoid precision loss in R doubles.
+  list(device=fields[[1L]],inode=fields[[2L]],uid=fields[[3L]],links=fields[[4L]],mode=fields[[5L]])
+}
+.inc_file_compare <- function(before,after) {
+  if (!identical(before$uid,after$uid)||!identical(before$directory,after$directory)||
+      !identical(before$ledger,after$ledger)||
+      (!is.null(before$journal)&&!is.null(after$journal)&&!identical(before$journal,after$journal)))
+    .abort_etl("incremental-file","Fixture pathname metadata changed across open; refusing to proceed.")
+  invisible(NULL)
+}
 .inc_file_scope <- function(directory, create=FALSE) {
   if (!identical(Sys.getenv("FHIRETL_PERSISTENT_SYNTHETIC"),"1") ||
       !identical(unname(Sys.info()[["sysname"]]),"Linux") ||
@@ -22,15 +65,19 @@
     if (!isTRUE(dir.create(directory,recursive=FALSE,mode="0700",showWarnings=FALSE)))
       .abort_etl("incremental-file","Could not exclusively create a new private fixture directory.")
   }
-  if (!dir.exists(directory)||!identical(Sys.readlink(directory),"")||
-      !identical(normalizePath(directory,mustWork=TRUE),directory)||
+  if (!dir.exists(directory)||!identical(Sys.readlink(directory),""))
+    .abort_etl("incremental-file","Fixture directory must be canonical and private.")
+  .inc_file_stat(directory,.inc_file_uid(),"directory")
+  if (!identical(normalizePath(directory,mustWork=TRUE),directory)||
       is.na(file.info(directory)$mode)||bitwAnd(as.integer(file.info(directory)$mode),63L)!=0L)
     .abort_etl("incremental-file","Fixture directory must be canonical and private.")
   path <- file.path(directory,"ledger.sqlite")
   .inc_file_paths(directory,path,create)
   path
 }
-.inc_file_paths <- function(directory,path,create=FALSE) {
+.inc_file_paths <- function(directory,path,create=FALSE,expected=NULL) {
+  uid <- .inc_file_uid()
+  meta <- list(uid=uid,directory=.inc_file_stat(directory,uid,"directory"),ledger=NULL,journal=NULL)
   # Hot rollback journal may be present after interrupted writer; SQLite
   # handles it. WAL/shm files and all other directory objects are refused.
   allowed <- c("ledger.sqlite","ledger.sqlite-journal")
@@ -50,12 +97,15 @@
           info$size<0||info$size>.inc_file_max_bytes||
           is.na(info$mode)||bitwAnd(as.integer(info$mode),63L)!=0L)
         .abort_etl("incremental-file","Fixture file must be private, bounded and regular.")
+      key <- if(entry=="ledger.sqlite")"ledger" else "journal"
+      meta[[key]] <- .inc_file_stat(p,uid,"file")
     }
   }
   if (!create && (!file.exists(path)||file.info(path)$size<100||
       !identical(normalizePath(path,mustWork=TRUE),path)))
     .abort_etl("incremental-file","No existing owned fixture ledger found.")
-  invisible(NULL)
+  if (!is.null(expected)) .inc_file_compare(expected,meta)
+  meta
 }
 .inc_file_pragma <- function(con,key) {
   # Internal constants only, never a caller-controlled SQL fragment.
@@ -83,6 +133,7 @@
 }
 .inc_file_open <- function(directory) {
   path <- .inc_file_scope(directory)
+  before <- .inc_file_paths(directory,path)
   con <- .safe(DBI::dbConnect(RSQLite::SQLite(),dbname=path,flags=RSQLite::SQLITE_RW,
                               loadable.extensions=FALSE),
                "incremental-file","Could not open existing fixture ledger without creation.")
@@ -93,7 +144,7 @@
   DBI::dbExecute(con,"PRAGMA busy_timeout=0")
   DBI::dbExecute(con,"PRAGMA synchronous=FULL")
   DBI::dbExecute(con,"PRAGMA trusted_schema=OFF")
-  .inc_file_paths(directory,path)
+  .inc_file_paths(directory,path,expected=before)
   .safe(.inc_file_owned(con),"incremental-file","Owned fixture schema/integrity verification failed.")
   ok <- TRUE
   con
@@ -103,6 +154,7 @@
 #' @export
 etl_incremental_file_create <- function(directory) {
   path <- .inc_file_scope(directory,create=TRUE)
+  before <- .inc_file_paths(directory,path,create=TRUE)
   # Private, newly created directory; no overwrite or pre-existing objects.
   con <- .safe(DBI::dbConnect(RSQLite::SQLite(),dbname=path,flags=RSQLite::SQLITE_RWC,
                               loadable.extensions=FALSE),
@@ -111,6 +163,9 @@ etl_incremental_file_create <- function(directory) {
   on.exit({if(!committed)try(DBI::dbRollback(con),silent=TRUE);try(DBI::dbDisconnect(con),silent=TRUE)},add=TRUE)
   if (!isTRUE(Sys.chmod(path,mode="0600")))
     .abort_etl("incremental-file","Could not restrict fixture file permissions.")
+  if (!identical(before$directory,.inc_file_stat(directory,before$uid,"directory")))
+    .abort_etl("incremental-file","Fixture directory metadata changed during creation.")
+  before$ledger <- .inc_file_stat(path,before$uid,"file")
   DBI::dbExecute(con,"PRAGMA busy_timeout=0")
   stopifnot(identical(DBI::dbGetQuery(con,"PRAGMA journal_mode=DELETE")[[1L]],"delete"))
   DBI::dbExecute(con,"PRAGMA synchronous=FULL")
@@ -123,7 +178,7 @@ etl_incremental_file_create <- function(directory) {
   tryCatch(DBI::dbCommit(con),error=function(e)
     .abort_etl("incremental-outcome-unknown","Fixture initialization outcome unknown; do not overwrite or auto-retry. Inspect owned checkpoint."))
   committed <- TRUE
-  .inc_file_paths(directory,path)
+  .inc_file_paths(directory,path,expected=before)
   .inc_file_owned(con)
   .inc_checkpoint_impl(con,owned_guard=.inc_file_owned)
 }
