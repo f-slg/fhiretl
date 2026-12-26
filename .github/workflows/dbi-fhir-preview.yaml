@@ -64,3 +64,5 @@ jobs:
         run: |
           R CMD INSTALL .
           Rscript tests/integration/postgres-preview.R
+      - name: Bounded synthetic PostgreSQL scale exercises (1k and 10k)
+        run: /usr/bin/time -v Rscript tests/integration/postgres-scale.R 1000 10000
