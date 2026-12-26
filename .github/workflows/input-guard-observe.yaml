@@ -1,7 +1,7 @@
 name: Focused latest ETL input guard observation
 on:
   push:
-    branches: ['preflight/cran-fhiretl-0.2.0-input-guard']
+    branches: ['experiment/reproduce-ndjson-guard-baseline']
     paths: ['tests/integration/input-guard-observe.R','.github/workflows/input-guard-observe.yaml']
 permissions:
   contents: read

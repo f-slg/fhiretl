@@ -2,7 +2,7 @@ name: All R4 ETL coverage gate
 on:
   push:
     branches:
-      - experiment/all-r4-etl-coverage
+      - preflight/cran-fhiretl-0.2.0-input-guard
     paths: ['R/**', 'tests/**', 'DESCRIPTION', '.github/workflows/all-r4-etl-coverage.yaml']
 permissions:
   contents: read
@@ -12,8 +12,8 @@ jobs:
     timeout-minutes: 30
     env:
       FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
-      FHIRETL_EXPECT_FHIRBUILD_SHA: "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3"
-      FHIRETL_EXPECT_FHIRCORE_SHA: "05c2a73b8d82678a2fbaabf9ca66baee63d4e351"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "5daf912fe55df48e7f20b7c8cda103540d83495c"
+      FHIRETL_EXPECT_FHIRCORE_SHA: "a93e04227ff6086804ff158f37e9ba713858b098"
       FHIRETL_ALL_R4_TEST: "1"
       R_KEEP_PKG_SOURCE: "yes"
     steps:

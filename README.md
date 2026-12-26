@@ -364,3 +364,7 @@ applicable data-protection controls are in place.
 ### Proposed stable packaging preflight
 
 See [release dependency and exact model provenance contract](docs/cran-preflight-0.2.0.md). Version 0.2.0 in this branch is a proposed local preflight, not a release. Published CRAN packages lack Git SHA fields; the opt-in release structural mode pins exact API versions and model SHA-256 without depending on RemoteSha. The development SHA mode remains the default.
+
+### Strict NDJSON input boundary
+
+Plain/gzip sources are scanned as decompressed raw bytes before text reading: 16 MiB per physical line, 128 nesting depth, valid UTF-8, no raw NUL and no duplicate decoded object member names (including nested arrays). Valid CRLF/no final LF and repeated values remain accepted. Unknown and special/abstract resource types remain rejected. This is an input contract, not clinical validation or an evaluator memory bound. Snapshot identities bind the input contract; explicitly replace earlier snapshots if needed. See [ADR](docs/adr/0016-strict-ndjson-input.md).

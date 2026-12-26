@@ -66,47 +66,87 @@
   types
 }
 
+# Validate exact decompressed bytes before a text reader can truncate NULs
+# or convert invalid UTF-8. The cap bounds a single physical input line, not
+# the memory used by the downstream evaluator or the number of lines.
+.scan_ndjson <- function(path, callback, file_index, max_line_bytes = 16L * 1024L * 1024L,
+                         chunk_bytes = 64L * 1024L) {
+  source <- if (grepl("\\.gz$", path, ignore.case = TRUE)) gzfile(path, "rb") else file(path, "rb")
+  on.exit(close(source), add = TRUE)
+  line <- 1
+  parts <- list()
+  bytes <- 0
+  append_part <- function(part) {
+    if (any(part == as.raw(0)))
+      .abort_etl("input", "Raw NUL bytes are not permitted in NDJSON.", line = line, file_index = file_index)
+    if (bytes + length(part) > max_line_bytes)
+      .abort_etl("input", "Decompressed NDJSON line byte limit exceeded.", line = line, file_index = file_index)
+    if (length(part)) parts[[length(parts) + 1L]] <<- part
+    bytes <<- bytes + length(part)
+  }
+  flush <- function() {
+    raw_line <- if (length(parts)) do.call(c, parts) else raw()
+    txt <- rawToChar(raw_line)
+    if (!validUTF8(txt))
+      .abort_etl("input", "Invalid UTF-8 input.", line = line, file_index = file_index)
+    Encoding(txt) <- "UTF-8"
+    callback(txt, line)
+    line <<- line + 1
+    bytes <<- 0
+    parts <<- list()
+  }
+  repeat {
+    chunk <- readBin(source, what = "raw", n = chunk_bytes)
+    if (!length(chunk)) break
+    lfs <- which(chunk == as.raw(10))
+    pos <- 1L
+    for (lf in lfs) {
+      if (lf > pos) append_part(chunk[seq.int(pos, lf - 1L)])
+      flush()
+      pos <- lf + 1L
+    }
+    if (pos <= length(chunk)) append_part(chunk[seq.int(pos, length(chunk))])
+  }
+  # Preserve a valid final line without a trailing LF; CRLF is JSON whitespace.
+  if (bytes > 0) flush()
+  invisible(NULL)
+}
+
+.assert_unique_json_members <- function(node, line, file_index, depth = 0L) {
+  if (depth > 128L)
+    .abort_etl("input", "NDJSON object nesting limit exceeded.", line = line, file_index = file_index)
+  if (is.list(node)) {
+    keys <- names(node)
+    if (!is.null(keys) && anyDuplicated(keys))
+      .abort_etl("input", "Duplicate JSON object member names are not permitted.", line = line, file_index = file_index)
+    for (child in node) .assert_unique_json_members(child, line, file_index, depth + 1L)
+  }
+  invisible(NULL)
+}
+
 .preflight <- function(paths, batch_size) {
   count <- 0
   known_types <- .r4_row_types()
   for (i in seq_along(paths)) {
     scan_one <- function(path) {
-      source <- if (grepl("\\.gz$", path, ignore.case = TRUE)) {
-        gzfile(path, "rt", encoding = "UTF-8")
-      } else file(path, "rt", encoding = "UTF-8")
-      on.exit(close(source), add = TRUE)
-      offset <- 0
-      repeat {
-        lines <- readLines(source, n = batch_size, warn = FALSE)
-        if (!length(lines)) break
-        for (j in seq_along(lines)) {
-          txt <- lines[[j]]
-          if (!validUTF8(txt)) {
-            .abort_etl("input", "Invalid UTF-8 input.",
-                       line = offset + j, file_index = i)
-          }
-          if (!nzchar(trimws(txt))) next
-          if (!startsWith(trimws(txt), "{")) {
-            .abort_etl("input", "Each nonblank line must be a literal JSON FHIR resource object (not a Bundle).",
-                       line = offset + j, file_index = i)
-          }
-          resource <- tryCatch(jsonlite::parse_json(txt, simplifyVector = FALSE),
-                               error = function(e) NULL)
-          kind <- if (is.list(resource)) resource[["resourceType"]] else NULL
-          if (!startsWith(trimws(txt), "{") ||
-              !is.character(kind) || length(kind) != 1L ||
-              is.na(kind) || !grepl("^[A-Z][A-Za-z0-9]*$", kind)) {
-            .abort_etl("input", "Each nonblank line must be a JSON FHIR resource object (not a Bundle).",
-                       line = offset + j, file_index = i)
-          }
-          if (!kind %in% known_types) {
-            .abort_etl("input", "Use a known R4 row resource (not a Bundle, Binary, Parameters, abstract or unknown type); explicit special-payload handling required.",
-                       line = offset + j, file_index = i)
-          }
-          count <<- count + 1
-        }
-        offset <- offset + length(lines)
-      }
+      .scan_ndjson(path, function(txt, line) {
+        if (!nzchar(trimws(txt))) return(invisible(NULL))
+        if (!startsWith(trimws(txt), "{"))
+          .abort_etl("input", "Each nonblank line must be a literal JSON FHIR resource object (not a Bundle).",
+                     line = line, file_index = i)
+        resource <- tryCatch(jsonlite::parse_json(txt, simplifyVector = FALSE),
+                             error = function(e) NULL)
+        .assert_unique_json_members(resource, line, i)
+        kind <- if (is.list(resource)) resource[["resourceType", exact = TRUE]] else NULL
+        if (!is.character(kind) || length(kind) != 1L || is.na(kind) ||
+            !grepl("^[A-Z][A-Za-z0-9]*$", kind))
+          .abort_etl("input", "Each nonblank line must be a JSON FHIR resource object (not a Bundle).",
+                     line = line, file_index = i)
+        if (!kind %in% known_types)
+          .abort_etl("input", "Use a known R4 row resource (not a Bundle, Binary, Parameters, abstract or unknown type); explicit special-payload handling required.",
+                     line = line, file_index = i)
+        count <<- count + 1
+      }, file_index = i)
     }
     .safe(withCallingHandlers(scan_one(paths[[i]]), warning = function(w) {
       .abort_etl("input", "Input could not be read without warnings.", file_index = i)
@@ -307,7 +347,8 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   # build without Git metadata retains its original snapshot identity.
   revision <- .fhirviews_revision()
   identity_fields <- list(
-    format = 1L, integrity_contract = "sqlite-typed-multiset-v1", files = as.list(hashes), view_sha256 = view_sha,
+    format = 1L, integrity_contract = "sqlite-typed-multiset-v1",
+    input_contract = "ndjson-r4-literal-unique-utf8-v1", files = as.list(hashes), view_sha256 = view_sha,
     resource = v$resource, table = table, fhirviews = engine,
     fhiretl = version, sqlite_adapter = adapter,
     batch_size = as.integer(batch_size))
@@ -316,6 +357,8 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   run_id <- digest::digest(enc2utf8(as.character(identity)),
                            algo = "sha256", serialize = FALSE)
 
+  # Check the immutable source before touching checkpoint state, even on replay.
+  input_count <- .preflight(paths, batch_size)
   .safe(DBI::dbBegin(con), "transaction",
         "Could not begin a transaction; ensure the connection has no active transaction.")
   committed <- FALSE
@@ -344,7 +387,6 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   if (.exists(con, .stage_table)) {
     .abort_etl("staging", "Reserved staging table already exists; refusing to overwrite.")
   }
-  input_count <- .preflight(paths, batch_size)
   .safe(DBI::dbCreateTable(con, .stage_table, fields = .sql_types(column_types)),
         "staging", "Could not create typed staging table.")
 
@@ -388,6 +430,7 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   content_sha <- .safe(.content_digest(con, .stage_table, names(column_types), unname(column_types)),
                        "reconcile", "Could not derive the typed staging content digest.")
   manifest <- list(format = 1L, integrity_contract = "sqlite-typed-multiset-v1",
+                   input_contract = "ndjson-r4-literal-unique-utf8-v1",
                    content_sha256 = content_sha,
                    decimal_storage = "SQLite REAL (binary64; not exact)",
                    run_id = run_id, table = table,

@@ -11,7 +11,12 @@
   \item{replace}{Permit replacement of an earlier managed snapshot. An unmanaged table is never overwritten.}
 }
 \value{A list containing status (committed or unchanged) and a provenance manifest.}
-\description{
+\description{Input NDJSON is checked in decompressed raw bytes: strict UTF-8,
+no raw NUL, no repeated decoded object member names (including nested objects),
+a 16 MiB physical line and nesting-depth limit of 128. CRLF and a final line
+without LF are accepted. These are input bounds, not evaluator heap limits.
+The snapshot identity binds this input contract; older snapshots may require
+explicit atomic replacement. 
 Delegates strict batched ViewDefinition evaluation to fhirviews and stages
 the rows in a SQLite transaction. Data and the current checkpoint are published
 together; any failure rolls back the load. An identical committed input,

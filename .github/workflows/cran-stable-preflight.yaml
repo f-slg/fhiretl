@@ -1,7 +1,7 @@
 name: Proposed CRAN 0.2.0 stable dependency preflight
 on:
   push:
-    branches: ['preflight/cran-fhiretl-0.2.0']
+    branches: ['preflight/cran-fhiretl-0.2.0-input-guard']
     paths: ['R/**','man/**','tests/**','DESCRIPTION','NAMESPACE','inst/**','.Rbuildignore','.github/workflows/cran-stable-preflight.yaml']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
       _R_CHECK_CRAN_INCOMING_REMOTE_: 'false'
       _R_CHECK_FORCE_SUGGESTS_: 'true'
       CORE_SHA: a93e04227ff6086804ff158f37e9ba713858b098
-      BUILD_SHA: 93669206fe3fd81553fe9380875f462c0dca56ce
+      BUILD_SHA: 5daf912fe55df48e7f20b7c8cda103540d83495c
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,3 +91,4 @@ jobs:
         run: |
           R CMD INSTALL fhiretl_0.2.0.tar.gz
           Rscript tests/integration/release-structural-preview.R
+          FHIRETL_INPUT_GUARD_MODE=enforce Rscript tests/integration/input-guard-observe.R
