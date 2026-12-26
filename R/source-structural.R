@@ -2,15 +2,19 @@
 # no SQL-on-FHIR for these releases, no server or destination.
 .structural_fields <- function(version, resource) {
   if (!is.character(version) || length(version) != 1L || is.na(version) ||
-      !version %in% c("4.3.0", "5.0.0"))
-    .abort_etl("structural", "Structural preview supports exact R4B 4.3.0 and R5 5.0.0 only.")
+      !version %in% c("1.0.2", "3.0.2", "4.3.0", "5.0.0", "6.0.0-snapshot1"))
+    .abort_etl("structural", "Structural preview requires an exact supported DSTU2/STU3/R4B/R5/R6 snapshot release.")
   if (!is.character(resource) || length(resource) != 1L || is.na(resource) ||
       !resource %in% c("Patient", "Observation"))
     .abort_etl("structural", "Only synthetic Patient and Observation structural previews are supported.")
   if (resource == "Patient") return(c("id", "active", "gender", "birthDate"))
-  fields <- c("id", "status", "code.text", "valueString", "valueBoolean", "valueInteger")
-  if (version == "5.0.0") fields <- c(fields, "subject.reference", "effectiveDateTime")
-  fields
+  base <- c("id", "status", "code.text", "valueString")
+  switch(version,
+    "1.0.2" = c(base, "comments"),
+    "3.0.2" = c(base, "comment", "valueBoolean"),
+    "4.3.0" = c(base, "valueBoolean", "valueInteger"),
+    "5.0.0" = c(base, "valueBoolean", "valueInteger", "subject.reference", "effectiveDateTime"),
+    "6.0.0-snapshot1" = c(base, "valueBoolean", "valueInteger", "organizer", "statusReason.text"))
 }
 
 .structural_mapping <- function(fields, version, resource) {
@@ -30,7 +34,7 @@
 .structural_value <- function(value, path) {
   if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(value))
     .abort_etl("structural", "Mapped source values must be nonmissing explicit text.")
-  if (path %in% c("active", "valueBoolean")) {
+  if (path %in% c("active", "valueBoolean", "organizer")) {
     if (!value %in% c("true", "false"))
       .abort_etl("structural", "Boolean fields require exact true or false source text.")
     return(identical(value, "true"))
@@ -80,6 +84,7 @@ etl_preview_structural <- function(con, query, resource, fields, target_fhir_ver
   plan <- etl_stream_dbi(con, query, params, batch_size = batch_size,
                          max_rows = max_rows, dry_run = TRUE)
   plan$target_fhir_version <- target_fhir_version
+  plan$release_stability <- if (target_fhir_version == "6.0.0-snapshot1") "experimental_ballot_snapshot" else "published_base"
   plan$source_scope_sha256 <- .preview_sha(source_scope)
   plan$mapping_sha256 <- .preview_sha(as.character(jsonlite::toJSON(as.list(fields), auto_unbox = TRUE)))
   plan$expected_engine_shas <- expected
@@ -122,6 +127,7 @@ etl_preview_structural <- function(con, query, resource, fields, target_fhir_ver
           value <- .structural_value(row[[path]], path)
           if (path == "code.text") object[["code"]] <- list(text = value)
           else if (path == "subject.reference") object[["subject"]] <- list(reference = value)
+          else if (path == "statusReason.text") object[["statusReason"]] <- list(text = value)
           else object[[path]] <- value
         }
         # Keep structural checking delegated to the shared exact model/API.
@@ -142,7 +148,8 @@ etl_preview_structural <- function(con, query, resource, fields, target_fhir_ver
   if (length(output) != stream$rows || anyDuplicated(identities))
     .abort_etl("structural", "Synthetic scoped resource identities must reconcile one-to-one.")
   manifest <- list(contract = "fhiretl-structural-preview-v1",
-    target_fhir_version = target_fhir_version, resource_type = resource,
+    target_fhir_version = target_fhir_version, release_stability = plan$release_stability,
+    resource_type = resource,
     model_manifest = model_id, source_scope_sha256 = plan$source_scope_sha256,
     mapping_sha256 = plan$mapping_sha256, query_sha256 = plan$query_sha256,
     source_rows = stream$rows, resources = length(output),

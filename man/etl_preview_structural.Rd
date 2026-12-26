@@ -14,7 +14,7 @@ etl_preview_structural(con, query, resource, fields, target_fhir_version,
 \item{resource}{Patient or Observation only.}
 \item{fields}{Explicit named vector mapping supported structural fields to
 distinct source columns. All projected values must be character.}
-\item{target_fhir_version}{Exact R4B 4.3.0 or R5 5.0.0 only.}
+\item{target_fhir_version}{Exact DSTU2 1.0.2, STU3 3.0.2, R4B 4.3.0, R5 5.0.0 or experimental R6 6.0.0-snapshot1.}
 \item{model_directory}{Authorized local extracted exact model directory.}
 \item{source_scope}{Explicit synthetic scope with a demo- prefix.}
 \item{expected_engine_shas}{Named exact fhirviews and fhirbuild commit SHAs.}
@@ -31,10 +31,12 @@ distinct source columns. All projected values must be character.}
 identity and content digests, model and engine provenance.}
 \description{Delegates version-specific structural assembly to exact shared
 fhirbuild/fhircore APIs. No R4 generic mapping reuse, semantic version conversion,
-server writes, or SQL-on-FHIR support for R4B or R5.}
-\details{Patient supports id, active, gender and birthDate. Observation supports
-id, status, code.text and one selected valueString/valueBoolean/valueInteger;
-R5 additionally subject.reference and effectiveDateTime. Source boolean text
+server writes, or SQL-on-FHIR support for these releases.}
+\details{Patient supports id, active, gender and birthDate. Observation supports id, status, code.text and version-specific choice fields:
+DSTU2 valueString/comments, STU3 valueString/valueBoolean/comment, R4B and R5
+valueString/valueBoolean/valueInteger, R5 additionally subject.reference and
+effectiveDateTime, R6 snapshot valueString/valueBoolean/valueInteger/organizer/
+statusReason.text. R6 is experimental; DSTU1 and R4 use separate paths. Source boolean text
 is explicitly true/false and integer text must fit the exact 32-bit range.
 References are not resolved. IDs must meet the upstream synthetic DEMO- scope.
 No partial or unsupported resource, profile, terminology, clinical validation

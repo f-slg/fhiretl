@@ -335,3 +335,8 @@ Explicit mapping, text source values, synthetic scoped IDs, exact dependency
 pins, bounds and model-specific replay; requires a local pinned model directory.
 No R4 mapping reuse, no server, clinical validation or SQL-on-FHIR for these
 releases. See [ADR 0014](docs/adr/0014-versioned-structural-preview.md).
+
+The version-specific structural experiment additionally targets DSTU2 1.0.2,
+STU3 3.0.2 and experimental R6 6.0.0-snapshot1 for restricted synthetic
+Patient/Observation fields. See [ADR 0015](docs/adr/0015-legacy-structural-preview.md).
+DSTU1 remains inspector-only, not an ETL structural construction target.

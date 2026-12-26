@@ -111,3 +111,7 @@ La ruta experimental `etl_preview_structural()` usa modelos locales fijados
 de fhircore/fhirbuild para Patient/Observation sintéticos R4B/R5. No reutiliza
 mapeos R4 ni escribe a un servidor; validación estructural limitada con alcance
 explícito, no clínica. Ver [ADR 0014](docs/adr/0014-versioned-structural-preview.md).
+
+La extensión sintética estructural añade DSTU2 1.0.2, STU3 3.0.2 y R6
+6.0.0-snapshot1 experimental, sólo Patient/Observation con campos acotados.
+DSTU1 no es destino de construcción ETL; no se atribuye cobertura integral.
