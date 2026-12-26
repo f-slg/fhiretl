@@ -368,3 +368,7 @@ See [release dependency and exact model provenance contract](docs/cran-preflight
 ### Strict NDJSON input boundary
 
 Plain/gzip sources are scanned as decompressed raw bytes before text reading: 16 MiB per physical line, 128 nesting depth, valid UTF-8, no raw NUL and no duplicate decoded object member names (including nested arrays). Valid CRLF/no final LF and repeated values remain accepted. Unknown and special/abstract resource types remain rejected. This is an input contract, not clinical validation or an evaluator memory bound. Snapshot identities bind the input contract; explicitly replace earlier snapshots if needed. See [ADR](docs/adr/0016-strict-ndjson-input.md).
+
+### Experimental local CSV and Parquet
+
+See [local file ADR](docs/adr/0017-local-csv-parquet.md) for the explicit bounded offline `etl_preview_file()` source, verified only after dedicated CI. No arbitrary SQL, remote S3 or Dux/Helios integration; optional DuckDB 2.0.1. File routes are not extra DB engines.

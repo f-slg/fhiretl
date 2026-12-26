@@ -1,0 +1,41 @@
+name: Local CSV and Parquet offline R4 source gate
+on:
+  push:
+    branches: ['experiment/local-file-preview']
+    paths: ['R/**','man/**','tests/integration/file-source-preview.R','DESCRIPTION','NAMESPACE','.github/workflows/local-file-preview.yaml']
+permissions:
+  contents: read
+jobs:
+  local-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: '672ada20e29a878cd34ea05a5efcc4d6674c1f09'
+      FHIRETL_EXPECT_FHIRBUILD_SHA: '5daf912fe55df48e7f20b7c8cda103540d83495c'
+      FHIRETL_EXPECT_FHIRCORE_SHA: 'a93e04227ff6086804ff158f37e9ba713858b098'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact pinned local source dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes","DBI","digest","jsonlite","duckdb","RSQLite","testthat","xml2","rcmdcheck"))
+          stopifnot(as.character(packageVersion("duckdb"))=="2.0.1")
+          pins <- c(fhirviews=Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA"),fhircore=Sys.getenv("FHIRETL_EXPECT_FHIRCORE_SHA"),fhirbuild=Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA"))
+          for (p in names(pins)) {
+            remotes::install_github(paste0("f-slg/",p),ref=pins[[p]],dependencies=NA,upgrade="never",build_vignettes=FALSE,auth_token=Sys.getenv("GITHUB_PAT"))
+            stopifnot(identical(packageDescription(p)[["RemoteSha"]],pins[[p]]))
+          }
+      - name: Install candidate and verify actual synthetic files
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/file-source-preview.R
+      - name: Core local regression
+        run: Rscript -e 'library(fhiretl); testthat::test_file("tests/testthat/test-etl.R",stop_on_failure=TRUE); testthat::test_file("tests/testthat/test-input-guard.R",stop_on_failure=TRUE)'

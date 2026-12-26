@@ -1,7 +1,7 @@
 Package: fhiretl
 Type: Package
 Title: Transactional FHIR Analytics and Offline Construction Pipelines
-Version: 0.2.0
+Version: 0.2.0.9001
 Authors@R: person("Ronald Fabricio", "Salas Guerrero",
     email = "fabriciosalasguerrero@gmail.com",
     role = c("aut", "cre", "cph"),
@@ -32,6 +32,7 @@ Suggests:
     fhirbuild (>= 0.2.0),
     fhircore (>= 0.1.0),
     mongolite,
+    duckdb (>= 2.0.1),
     httr2,
     RSQLite,
     RJDBC (>= 0.2-10),
