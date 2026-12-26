@@ -99,6 +99,10 @@
             .abort_etl("input", "Each nonblank line must be a JSON FHIR resource object (not a Bundle).",
                        line = offset + j, file_index = i)
           }
+          if (!kind %in% known_types) {
+            .abort_etl("input", "Use a known R4 row resource (not a Bundle, Binary, Parameters, abstract or unknown type); explicit special-payload handling required.",
+                       line = offset + j, file_index = i)
+          }
           count <<- count + 1
         }
         offset <- offset + length(lines)
