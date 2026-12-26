@@ -47,7 +47,7 @@ lexical exacta**.
 | Oracle / SQL Server | Pendientes; no verificados |
 
 La matriz estática `etl_source_registry()` / `etl_source_plan()` distingue
-32 rutas: 8 fuentes probadas, 1 archivo analítico, 23 planificadas.
+32 rutas: 8 fuentes DB probadas, 2 archivos de previsualización, 1 archivo analítico, 21 planificadas.
 No conecta ni autoriza ejecución. [Matriz y evidencia](docs/connector-registry.md).
 
 Las interfaces `etl_stream_dbi()`, `etl_preview_fhir()` y
@@ -91,7 +91,7 @@ El [README inglés](README.md#public-api) incluye ejemplos de interfaz para
 SQLite, PostgreSQL, MongoDB, ClickHouse estático y H2 embebido con estrategia
 explícita. Los ejemplos usan conexiones de prueba proporcionadas por el
 usuario; no incluyen credenciales ni conectan a una institución. El registro
-de 32 rutas separa ocho fuentes probadas, una ruta NDJSON y 23 pendientes.
+de 32 rutas separa ocho fuentes DB probadas, dos rutas CSV/Parquet, una ruta NDJSON y 21 pendientes.
 Los límites de campo, documento, lote y volumen acumulado se comprueban tras
 la lectura por el driver y antes de acumular el grafo; no limitan toda la
 memoria. HAPI es un laboratorio separado, no transporte de producción; Helios
@@ -128,3 +128,7 @@ controles de protección de datos y validaciones independientes de seguridad y c
 La versión 0.2.0 de esta rama es sólo [preflight propuesto](docs/cran-preflight-0.2.0.md): el modo estructural release requiere versiones exactas y huella SHA-256 del modelo; no instalación automática de GitHub, ni envío a CRAN.
 
 La entrada NDJSON plana/gzip se verifica en bytes descomprimidos (16 MiB por línea, profundidad 128), UTF-8 estricto sin NUL bruto ni claves JSON duplicadas. CRLF, línea final sin LF y valores repetidos válidos se aceptan. Es control de entrada, no validación clínica o límite de memoria del evaluador. Las huellas anteriores requieren reemplazo explícito si cambia la identidad del contrato.
+
+### CSV y Parquet locales (experimental)
+
+`etl_preview_file()` usa DuckDB 2.0.1 en memoria, con ruta única enlazada, sin SQL arbitrario, URLs, GLOB ni destino remoto. [Prueba sintética](https://github.com/f-slg/fhiretl/actions/runs/51993576967): 2 Patient CSV y 2 Observation Parquet, texto decimal/BIGINT/UTC exacto, límites y replay. No suma nuevos motores DB. [ADR](docs/adr/0017-local-csv-parquet.md).

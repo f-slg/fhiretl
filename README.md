@@ -261,7 +261,7 @@ all datatype, driver, platform or production behavior.
 | Oracle / SQL Server | **Not verified**; separate environments and driver contracts |
 
 Use `etl_source_registry()` and `etl_source_plan()` for static planning of
-32 routes (8 DB-preview evidence, 1 local file analytics, 23 planned).
+32 routes (8 DB-preview evidence, 2 local file preview, 1 local file analytics, 21 planned).
 These functions do not connect, acquire credentials or authorize execution.
 See [source registry](docs/connector-registry.md).
 
@@ -371,4 +371,11 @@ Plain/gzip sources are scanned as decompressed raw bytes before text reading: 16
 
 ### Experimental local CSV and Parquet
 
-See [local file ADR](docs/adr/0017-local-csv-parquet.md) for the explicit bounded offline `etl_preview_file()` source, verified only after dedicated CI. No arbitrary SQL, remote S3 or Dux/Helios integration; optional DuckDB 2.0.1. File routes are not extra DB engines.
+See [local file ADR](docs/adr/0017-local-csv-parquet.md) for the explicit bounded offline `etl_preview_file()` source, verified on [dedicated CI 51993576967](https://github.com/f-slg/fhiretl/actions/runs/51993576967). No arbitrary SQL, remote S3 or Dux/Helios integration; optional DuckDB 2.0.1. File routes are not extra DB engines.
+
+```r
+# Explicit dry-run, then opt-in local synthetic preview
+etl_preview_file("patient.csv", mapping,
+  projection = c(id = "id", gender = "gender", big = "external_id"))
+# Supply dry_run = FALSE to execute offline; no FHIR server is contacted.
+```

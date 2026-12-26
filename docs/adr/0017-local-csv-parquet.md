@@ -26,3 +26,5 @@ Use only authorized synthetic files. Source verification is separate from new DB
 engine count. See [DuckDB security](https://duckdb.org/docs/stable/operations_manual/securing_duckdb/overview),
 [CSV reader](https://duckdb.org/docs/data/csv/overview),
 [Parquet metadata](https://duckdb.org/docs/current/data/parquet/metadata).
+
+Exact verified runtime dd422a3d47d992d26ce29c87cd0d65b78bb2b417 [CI 51993576967](https://github.com/f-slg/fhiretl/actions/runs/51993576967): 2 Patient CSV + 2 Observation Parquet, exact integer/decimal/UTC text, replay, unchanged file hashes. 15 negative source/schema/limit cases refused; 75 existing SQLite and 62 strict NDJSON assertions all passed. The registry now counts these as two file-preview routes, not additional database engines. Subsequent gate adds source-changed replay, duplicate identity and raw-byte CSV regressions.

@@ -9,7 +9,7 @@
     startsWith(x,"//") || startsWith(x,"\\\\\\\\")
   if (!is.character(path) || length(path)!=1L || is.na(path) || !nzchar(path) ||
       unsafe(path) || !grepl("\\.(csv|parquet)$",path,ignore.case=TRUE) ||
-      !file.exists(path) || !file_test("-f",path))
+      !file.exists(path) || !utils::file_test("-f",path))
     .abort_etl("file","Supply one existing local CSV or Parquet regular file without URL/glob syntax.")
   local <- .safe(normalizePath(path,winslash="/",mustWork=TRUE),"file","Could not resolve local file.")
   if (unsafe(local) || !grepl("\\.(csv|parquet)$",local,ignore.case=TRUE) ||

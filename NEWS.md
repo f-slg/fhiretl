@@ -1,3 +1,7 @@
+# fhiretl 0.2.0.9001 (development file source candidate)
+
+- Add experimental guarded local CSV/Parquet offline R4 preview, separately recorded as two file source evidence routes.
+
 # fhiretl 0.2.0 (proposed packaging preflight, not a release)
 
 - Reject raw NUL, malformed UTF-8 and duplicate decoded JSON member names before checkpointing, including plain/gzip sources. Bound decompressed physical line size and nesting; retain ordinary R4 catalogue guard.

@@ -38,4 +38,4 @@ jobs:
           R CMD INSTALL .
           Rscript tests/integration/file-source-preview.R
       - name: Core local regression
-        run: Rscript -e 'library(fhiretl); testthat::test_file("tests/testthat/test-etl.R",stop_on_failure=TRUE); testthat::test_file("tests/testthat/test-input-guard.R",stop_on_failure=TRUE)'
+        run: Rscript -e 'library(fhiretl); testthat::test_file("tests/testthat/test-etl.R",stop_on_failure=TRUE); testthat::test_file("tests/testthat/test-input-guard.R",stop_on_failure=TRUE); testthat::test_file("tests/testthat/test-source-registry.R",stop_on_failure=TRUE)'
