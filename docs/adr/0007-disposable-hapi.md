@@ -20,3 +20,7 @@ and one base validation case, not broad clinical/profile certification or
 institutional readiness. The PR5 mock-only execution barrier is unchanged.
 No general live destination or automatic retry/checkpoint semantics are
 introduced. The HAPI script is CI-only and not a package export.
+
+The pinned public fhir_validate returns valid=NA on HTTP errors; the negative
+case therefore asserts an actual HTTP 400/422 and fatal/error OperationOutcome,
+not the absence of TRUE or a misleading false validity flag.

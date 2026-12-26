@@ -89,6 +89,8 @@ tryCatch({
 # Nonconforming base Patient administrative gender: local validation only,
 # never persist the invalid example.
 bad <- fhirviews::fhir_validate(con, list(resourceType = "Patient", gender = "mujer"))
-stopifnot(identical(attr(bad, "valid"), FALSE))
+stopifnot(attr(bad, "status") %in% c(400L, 422L),
+          any(bad[["severity"]] %in% c("error", "fatal")), !isTRUE(attr(bad, "valid")))
+cat("Invalid base Patient: HTTP", attr(bad, "status"), "fatal/error OperationOutcome confirmed\n")
 unlink(c(input, output))
 cat("HAPI FHIR synthetic transaction: Patient/Observation IDs and reference, exact 91.50 server decimal, SQLite analytics replay, invalid base Patient validation: PASS\n")
