@@ -9,9 +9,10 @@ dbExecute(gen,paste0("COPY (SELECT 'DEMO-O' AS id, 72.00::DECIMAL(8,2) AS weight
 dbDisconnect(gen,shutdown=TRUE)
 for (path in c(csv,pq)) {
   setting <- as.character(jsonlite::toJSON(normalizePath(path),auto_unbox=FALSE))
-  con <- dbConnect(duckdb(shared_home=FALSE,config=list(allowed_paths=setting,autoinstall_known_extensions="false",autoload_known_extensions="false",allow_community_extensions="false",temp_directory="",memory_limit="128MB",threads="1")),dbdir=":memory:")
+  con <- dbConnect(duckdb(shared_home=FALSE,config=list(autoinstall_known_extensions="false",autoload_known_extensions="false",allow_community_extensions="false",temp_directory="",memory_limit="128MB",threads="1")),dbdir=":memory:")
   tryCatch({
     dbExecute(con,"SET TimeZone='UTC'")
+    dbExecute(con,"SET allowed_paths = [ ? ]",params=list(normalizePath(path)))
     dbExecute(con,"SET enable_external_access=false")
     dbExecute(con,"SET lock_configuration=true")
     print(dbGetQuery(con,"SELECT current_setting('allowed_paths') AS p,current_setting('enable_external_access') AS a"))
