@@ -20,11 +20,9 @@ jobs:
         run: |
           set -euo pipefail
           repo=clickhouse/clickhouse-server
-          tag="$repo:26.8.76.5"
-          # Exact official release and verified platform digest prefix published
-          # by Docker Hub. Resolve the full platform digest before starting.
-          digest=$(docker manifest inspect "$tag" | jq -er '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest')
-          [[ "$digest" =~ ^sha256:29a2d71d76dd[0-9a-f]{52}$ ]] || { echo "Unexpected platform digest"; exit 1; }
+          # Full linux/amd64 manifest digest verified in the initial CI run
+          # for the official 26.8.76.5 release; no mutable tag at execution.
+          digest=sha256:29a2d71d76dd570e9639b29ff2bbc7320525a526147d7d256bc9d4436306d0fe
           echo "ClickHouse linux/amd64 image: $repo@$digest"
           docker pull "$repo@$digest"
           docker run -d --name fhiretl-clickhouse --memory 3g --cpus 2 \
