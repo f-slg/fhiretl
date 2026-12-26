@@ -10,11 +10,12 @@ Sources: [H2 license](https://www.h2database.com/html/license.html),
 [rJava CRAN](https://cran.r-project.org/package=rJava),
 [DBI CRAN](https://cran.r-project.org/package=DBI).
 
-The exact-version jar is downloaded only from the official Maven Central
-HTTPS endpoint, checksummed against its published SHA-256 sidecar before
-loading, and its observed SHA-256 printed. This verifies correspondence
-to the registry bytes, not independent publisher attestation; no jar is
-committed or uploaded. No H2 server, proprietary driver, external
+The exact-version jar is downloaded from official Maven Central, or the
+matching official H2 vendor release asset if Maven is unavailable. Before
+loading, its SHA-256 must equal the observed [H2 release asset digest](https://github.com/h2database/h2database/releases/tag/version-2.5.252):
+`90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20`.
+This is a vendor-release metadata digest, not a separate signing attestation;
+no jar is committed or uploaded. The Maven checksum sidecar was unavailable in the initial run. No H2 server, proprietary driver, external
 database, actual credentials or real data.
 
 The test distinguishes three outcomes:

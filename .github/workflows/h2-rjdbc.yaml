@@ -50,8 +50,13 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           jar="$work/h2-2.5.252.jar"
           url="https://repo.maven.apache.org/maven2/com/h2database/h2/2.5.252/h2-2.5.252.jar"
-          curl --fail --silent --show-error --proto '=https' --max-time 120 --max-filesize 10000000 --output "$jar" "$url"
-          sha="$(curl --fail --silent --show-error --proto '=https' --max-time 30 --max-filesize 256 "$url.sha256" | tr -d '[:space:]')"
-          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          # Actual digest from H2 vendor release metadata, not an invented hash.
+          sha=90b11dc413da82070ef15fc943282c1408e6ffd34fa68998335fea8603b5ff20
+          if curl --fail --silent --show-error --proto '=https' --max-time 120 --max-filesize 10000000 --output "$jar" "$url"; then
+            echo "H2 jar source: official Maven Central"
+          else
+            echo "Maven download unavailable; use exact vendor release asset with same recorded SHA-256"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 4 --max-time 120 --max-filesize 10000000 --output "$jar" "https://github.com/h2database/h2database/releases/download/version-2.5.252/h2-2.5.252.jar"
+          fi
           printf '%s  %s\n' "$sha" "$jar" | sha256sum --check -
           FHIRETL_H2_TEST=1 H2_JAR="$jar" H2_EXPECTED_SHA="$sha" Rscript tests/integration/h2-rjdbc.R
