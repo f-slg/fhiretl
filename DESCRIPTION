@@ -12,7 +12,7 @@ Description: Orchestrates local, reproducible extract, transform and load
     SQL on FHIR ViewDefinitions using 'fhirviews', loads typed tables
     in a transaction, and records content identities and checkpoint
     metadata. Repeated identical committed snapshots are not appended.
-    Provides bounded relational and document source previews using optional
+    Provides bounded relational, document and local file source previews using optional
     'fhirbuild' for resource construction (sources at
     <https://github.com/f-slg/fhirbuild>) and a synthetic loopback-only
     transaction review experiment. Optional exact model metadata from
@@ -27,7 +27,8 @@ Imports:
     digest,
     fhirviews (>= 0.5.1),
     jsonlite,
-    methods
+    methods,
+    tools
 Suggests:
     fhirbuild (>= 0.2.0),
     fhircore (>= 0.1.0),

@@ -1,7 +1,7 @@
 # Dedicated synthetic all-resource ETL scope gate. No external FHIR traffic.
 library(fhiretl)
 stopifnot(Sys.getenv("FHIRETL_ALL_R4_TEST") == "1")
-pins <- c(fhirviews = "672ada20e29a878cd34ea05a5efcc4d6674c1f09",
+pins <- c(fhirviews = "48e607453a0512864ef0a8245976af014c448962",
           fhircore = "a93e04227ff6086804ff158f37e9ba713858b098",
           fhirbuild = "5daf912fe55df48e7f20b7c8cda103540d83495c")
 for (p in names(pins)) stopifnot(identical(utils::packageDescription(p)[["RemoteSha"]], pins[[p]]))

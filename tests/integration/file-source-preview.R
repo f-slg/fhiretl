@@ -1,4 +1,5 @@
 library(fhiretl)
+stopifnot(Sys.getenv("FHIRETL_LOCAL_FILE_TEST")=="1")
 stopifnot(identical(as.character(packageVersion("duckdb")),"2.0.1"))
 pins<-c(fhirviews=Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA"),fhirbuild=Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA"))
 stopifnot(all(nchar(pins)==40L))

@@ -1,0 +1,45 @@
+name: Strict fhirviews candidate file and R4 registry gate
+on:
+  push:
+    branches: ['candidate/0.2.0-file-staging']
+    paths: ['R/**','man/**','tests/integration/file-source-preview.R','DESCRIPTION','NAMESPACE','.github/workflows/file-strict-candidate.yaml']
+permissions:
+  contents: read
+jobs:
+  local-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FHIRETL_LOCAL_FILE_TEST: '1'
+      FHIRETL_ALL_R4_TEST: '1'
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: '48e607453a0512864ef0a8245976af014c448962'
+      FHIRETL_EXPECT_FHIRBUILD_SHA: '5daf912fe55df48e7f20b7c8cda103540d83495c'
+      FHIRETL_EXPECT_FHIRCORE_SHA: 'a93e04227ff6086804ff158f37e9ba713858b098'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact pinned local source dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes","DBI","digest","jsonlite","duckdb","RSQLite","testthat","xml2","rcmdcheck"))
+          stopifnot(as.character(packageVersion("duckdb"))=="2.0.1")
+          pins <- c(fhirviews=Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA"),fhircore=Sys.getenv("FHIRETL_EXPECT_FHIRCORE_SHA"),fhirbuild=Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA"))
+          for (p in names(pins)) {
+            remotes::install_github(paste0("f-slg/",p),ref=pins[[p]],dependencies=NA,upgrade="never",build_vignettes=FALSE,auth_token=Sys.getenv("GITHUB_PAT"))
+            stopifnot(identical(packageDescription(p)[["RemoteSha"]],pins[[p]]))
+          }
+      - name: Install candidate and verify actual synthetic files
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/file-source-preview.R
+      - name: Mixed 143-type R4 resource coverage and file plan
+        run: |
+          Rscript tests/integration/all-r4-coverage.R
+          Rscript -e 'library(fhiretl); testthat::test_file("tests/testthat/test-file-plan.R",stop_on_failure=TRUE); testthat::test_file("tests/testthat/test-source-registry.R",stop_on_failure=TRUE)'
