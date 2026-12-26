@@ -1,8 +1,6 @@
 name: Consolidated fhiretl candidate
 on:
-  push:
-    branches:
-      - candidate/0.1.0
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -11,8 +9,9 @@ jobs:
     timeout-minutes: 30
     env:
       FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
-      FHIRETL_EXPECT_FHIRBUILD_SHA: "0b63846e376386d972b1b949d51a46e2ad242637"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3"
       FHIRETL_MYSQL_TEST: "1"
+      FHIRETL_EXPECT_FHIRCORE_SHA: "05c2a73b8d82678a2fbaabf9ca66baee63d4e351"
       FHIRETL_POSTGRES_TEST: "1"
       FHIRETL_ADDITIONAL_DRIVER_TEST: "1"
       FHIRETL_MARIADB_PORT: "3307"
@@ -80,7 +79,7 @@ jobs:
         shell: Rscript {0}
         run: |
           install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
-                             "jsonlite", "RSQLite", "mongolite", "httr2", "RMariaDB", "RPostgres", "duckdb", "testthat"))
+                             "jsonlite", "RSQLite", "mongolite", "httr2", "RMariaDB", "RPostgres", "duckdb", "xml2", "testthat"))
           expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
           remotes::install_github("f-slg/fhirviews", ref = expected,
                                   dependencies = NA, upgrade = "never",
@@ -90,6 +89,15 @@ jobs:
           stopifnot(identical(got, expected))
           cat("Pinned fhirviews version:", as.character(packageVersion("fhirviews")),
               "SHA:", got, "\n")
+          expected_core <- Sys.getenv("FHIRETL_EXPECT_FHIRCORE_SHA")
+          remotes::install_github("f-slg/fhircore", ref = expected_core,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got_core <- utils::packageDescription("fhircore")$RemoteSha
+          stopifnot(identical(got_core, expected_core))
+          cat("Pinned fhircore version:", as.character(packageVersion("fhircore")),
+              "SHA:", got_core, "\n")
           expected_build <- Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA")
           remotes::install_github("f-slg/fhirbuild", ref = expected_build,
                                   dependencies = NA, upgrade = "never",

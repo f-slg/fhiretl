@@ -24,3 +24,22 @@ test, strict transport-level byte limits, role-protected source and checkpoints,
 canonical BSON type metadata, multi-institution trusted identities, remote
 transaction authorization and uncertain-result reconciliation, independent
 profile/terminology validation and fair benchmarking.
+
+
+## Dependency regression update
+
+Upgrade to exact consolidated fhirbuild aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3 (0.2.0.9000),
+install exact optional fhircore 05c2a73b8d82678a2fbaabf9ca66baee63d4e351 (0.0.0.9000), retain
+fhirviews 672ada20e29a878cd34ea05a5efcc4d6674c1f09. No shared version
+assumptions. Historical HAPI/source evidence remains on original pins. The
+light dependency regression checks package and actual PostgreSQL, including
+registry and mock gates; full source matrix is opt-in to avoid duplicate large
+runs. ClickHouse source integration and docs from exact 993a7ff382f08ec0511007030ab2afe81e57c379
+are copied as previous dedicated ODBC synthetic evidence (not a new package
+check, no prepared binding claim); H2 remains planned. The registry is static,
+not a universal DB driver or execution permission.
+
+H2/RJDBC native prepared-at-send characterization passed separately at run
+51979315804, but direct fhiretl DBI binding failed before callback; H2 stays
+planned until a dedicated strategy is developed and tested. No new H2 driver
+or runtime code copied into this candidate.

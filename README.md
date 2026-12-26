@@ -35,8 +35,10 @@ development R library and the **exact tested** upstream revisions:
 install.packages(c("remotes", "RSQLite"))
 remotes::install_github("f-slg/fhirviews",
   ref = "672ada20e29a878cd34ea05a5efcc4d6674c1f09")
+remotes::install_github("f-slg/fhircore",
+  ref = "05c2a73b8d82678a2fbaabf9ca66baee63d4e351")
 remotes::install_github("f-slg/fhirbuild",
-  ref = "0b63846e376386d972b1b949d51a46e2ad242637")
+  ref = "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3")
 remotes::install_github("f-slg/fhiretl", ref = "candidate/0.1.0")
 ```
 
@@ -93,7 +95,9 @@ stable ordering and consistent snapshots. See [payload contract](docs/adr/0006-p
 ## Verified source configurations and evidence
 
 The following configurations were exercised independently in candidate branch
-CI; the consolidated lane rechecks them together on this branch. This is not
+CI with exact dependencies. The previous consolidated source matrix was green
+with the original fhirbuild pin; the new dependency regression rechecks package
+and PostgreSQL. Other engine evidence retains its original commit and pins. This is not
 all datatype, driver, platform or production behavior.
 
 | Source | Tested configuration and scope |
@@ -104,7 +108,13 @@ all datatype, driver, platform or production behavior.
 | MariaDB | 11.4.5 + RMariaDB 1.4.0, bound query and exact text casts |
 | MySQL | Community 8.4.5 + RMariaDB 1.4.0, separately tested unsigned BIGINT/DECIMAL/UTC TIMESTAMP |
 | MongoDB | 7.0.16 + mongolite 4.1.0, selected Extended JSON wrappers, bounds and replay |
-| Oracle / SQL Server | **Not verified**; planned drivers require separate authorized environments |
+| ClickHouse | 26.8.76.5 + official ODBC 1.7.0 / R odbc 1.7.2, static SELECT (binding not tested), UInt64/Decimal128 text and bounded replay; [prior source CI](https://github.com/f-slg/fhiretl/actions/runs/51978418791) |
+| Oracle / SQL Server / H2 | **Not verified**; separate environments and driver contracts |
+
+Use `etl_source_registry()` and `etl_source_plan()` for static planning of
+32 routes (7 prior DB-preview evidence, 1 local file analytics, 24 planned).
+These functions do not connect, acquire credentials or authorize execution.
+See [source registry](docs/connector-registry.md).
 
 The R4 resource registry test exercises common id/meta.versionId elements
 through the actual evaluator and SQLite for 143 types, not full resource or

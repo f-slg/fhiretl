@@ -42,7 +42,12 @@ lexical exacta**.
 | MariaDB | 11.4.5, RMariaDB 1.4.0 |
 | MySQL | Community 8.4.5, RMariaDB 1.4.0; distinto de MariaDB |
 | MongoDB | 7.0.16, mongolite 4.1.0; proyección documental estricta |
-| Oracle / SQL Server | Pendientes; no verificados |
+| ClickHouse | 26.8.76.5 + ODBC oficial 1.7.0 / R odbc 1.7.2; SELECT estático, UInt64/Decimal128, límites y replay; parámetros no probados |
+| Oracle / SQL Server / H2 | Pendientes; no verificados |
+
+La matriz estática `etl_source_registry()` / `etl_source_plan()` distingue
+32 rutas: 7 fuentes previamente probadas, 1 archivo analítico, 24 planificadas.
+No conecta ni autoriza ejecución. [Matriz y evidencia](docs/connector-registry.md).
 
 Las interfaces `etl_stream_dbi()`, `etl_preview_fhir()` y
 `etl_preview_mongo()` leen únicamente tras consentimiento explícito
