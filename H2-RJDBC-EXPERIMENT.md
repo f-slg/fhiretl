@@ -46,3 +46,8 @@ No support/routing claim until a dedicated adapter passes reusable API tests.
 CI runs on one standard public Ubuntu VM with 15-minute timeout and no
 artifact/cache upload. No main or existing branch edits, releases, or
 automatic use of H2 for production.
+
+
+## Optional exact H2 strategy gate
+
+The candidate adds an explicit experimental `strategy = "h2-rjdbc"` to `etl_stream_dbi` and `etl_preview_fhir`. Default `dbi-bind` remains unchanged. The strategy accepts only a verified RJDBC connection for embedded H2 2.5.252 memory URL and the exact tested JDBC/rJava/DBI/JVM versions, requires bound non-missing scalar text parameters and explicit character SQL projections (raw numeric values are rejected to prevent silent R precision loss), and passes `list=` to RJDBC's documented prepared-query submission; no SQL interpolation. The same row-fetch, schema, cursor-release and preview byte-budget logic is reused. The redacted plan and preview manifest carry source-binding metadata; a differing prior binding contract fails closed. No generic JDBC engine or non-memory H2 mode is claimed. This is local synthetic preview-only. The subsequent CI result determines whether the optional strategy is verified.

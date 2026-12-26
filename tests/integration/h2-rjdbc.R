@@ -111,6 +111,74 @@ main <- function() {
   } else {
     cat("DIRECT FHIRETL NOT VERIFIED: modern DBI sequence incompatible; delivered stream callbacks:", callbacks, "\n")
   }
+  stopifnot(!direct$ok, !direct_preview$ok, callbacks == 0L)
+  # Explicit optional prepare-at-send strategy; default DBI path remains unchanged.
+  plan <- fhiretl::etl_stream_dbi(con, "SELECT ID FROM NO_SUCH_TABLE WHERE ID = ?",
+    params = list("demo-p1"), strategy = "h2-rjdbc")
+  stopifnot(identical(plan$status, "dry-run"),
+    identical(plan$source_binding$strategy, "h2-rjdbc-prepare-at-send"),
+    identical(plan$source_binding$backend, "embedded-H2-memory"),
+    plan$parameter_count == 1L,
+    !any(grepl("jdbc:h2|demo-p1|NO_SUCH_TABLE", unlist(plan))))
+  chunks <- list()
+  stream <- fhiretl::etl_stream_dbi(con, query, params = params,
+    callback = function(d, i) chunks[[i]] <<- d, batch_size = 1L, max_rows = 2L,
+    dry_run = FALSE, strategy = "h2-rjdbc")
+  streamed <- do.call(rbind, chunks)
+  stopifnot(identical(stream$status, "read"), stream$rows == 2L, stream$batches == 2L,
+    identical(streamed$id, rows$id), identical(streamed$quantity_text, rows$quantity_text),
+    identical(streamed$bigint_text, rows$bigint_text), identical(stream$source_binding, plan$source_binding))
+  literal <- fhiretl::etl_stream_dbi(con, 'SELECT ID AS "id" FROM SYNTHETIC WHERE ID = ?',
+    params = list("demo-p1' OR '1'='1"), callback = function(d, i) stop("literal matched"),
+    dry_run = FALSE, strategy = "h2-rjdbc")
+  stopifnot(literal$rows == 0L)
+  stopifnot(fails_with(fhiretl::etl_stream_dbi(con, query, params = params,
+    callback = function(d, i) NULL, max_rows = 1L, dry_run = FALSE, strategy = "h2-rjdbc"), "row limit"),
+    fails_with(fhiretl::etl_stream_dbi(con, query, params = params,
+      callback = function(d, i) stop("synthetic callback failure"), dry_run = FALSE, strategy = "h2-rjdbc"), "consumer failed"),
+    fails_with(fhiretl::etl_stream_dbi(con, query, params = list(1), strategy = "h2-rjdbc"), "scalar text"),
+    fails_with(fhiretl::etl_stream_dbi(con, query, params = params, strategy = "jdbc"), "explicit"),
+    fails_with(fhiretl::etl_stream_dbi(con, 'SELECT QTY AS "quantity" FROM SYNTHETIC WHERE ID = ?',
+      params = list("demo-p1"), callback = function(d,i) NULL, dry_run = FALSE, strategy = "h2-rjdbc"),
+      "explicit character projections"))
+  # Result cleanup after a row cap/callback failure must permit a fresh query.
+  recover <- fhiretl::etl_stream_dbi(con, query, params = params,
+    callback = function(d, i) NULL, dry_run = FALSE, strategy = "h2-rjdbc")
+  stopifnot(recover$rows == 2L)
+  p <- fhiretl::etl_preview_fhir(con, query, mapping, params = params,
+    batch_size = 1L, max_rows = 2L, dry_run = FALSE, include_bundle = TRUE,
+    expected_engine_shas = pins, target_fhir_version = "4.0.1", strategy = "h2-rjdbc")
+  repeat_preview <- fhiretl::etl_preview_fhir(con, query, mapping, params = params,
+    batch_size = 2L, max_rows = 2L, dry_run = FALSE, previous = p$manifest,
+    expected_engine_shas = pins, target_fhir_version = "4.0.1", strategy = "h2-rjdbc")
+  stopifnot(identical(p$status, "offline-preview"), p$manifest$source_rows == 2L,
+    p$manifest$resources == 2L, p$source_payload_bytes == result$bytes,
+    identical(p$manifest$source_binding, stream$source_binding),
+    identical(repeat_preview$reconciliation, "identical"))
+  parsed <- jsonlite::parse_json(p$bundle_json, simplifyVector = FALSE)
+  stopifnot(identical(parsed$type, "collection"), setequal(vapply(parsed$entry, function(x) x$resource$id, character(1)), rows$id))
+  stopifnot(fails_with(fhiretl::etl_preview_fhir(con, query, mapping, params = params,
+      max_rows = 1L, dry_run = FALSE, expected_engine_shas = pins, strategy = "h2-rjdbc"), "row limit"),
+    fails_with(fhiretl::etl_preview_fhir(con, query, mapping, params = list("demo-p3","demo-p3"),
+      byte_limits = c(field = 32, document = 512, batch = 512, total = 1024),
+      dry_run = FALSE, expected_engine_shas = pins, strategy = "h2-rjdbc"), "field byte limit"),
+    fails_with(fhiretl::etl_preview_fhir(con, query, mapping, params = params,
+      byte_limits = c(field = 128, document = 128, batch = 128, total = 10),
+      dry_run = FALSE, expected_engine_shas = pins, strategy = "h2-rjdbc"), "total byte limit"))
+  changed <- p$manifest; changed$source_binding$strategy <- "invalid"
+  stopifnot(fails_with(fhiretl::etl_preview_fhir(con, query, mapping, params = params,
+    dry_run = FALSE, previous = changed, strategy = "h2-rjdbc"), "source binding strategy"))
+  cat("OPTIONAL H2 ADAPTER PASS: prepared stream 2 rows, exact decimal/BIGINT text, literal zero rows, guarded dry-run/pin metadata, row/byte overflow and cleanup, offline 2-patient preview and identical replay.\n")
+  # Regression for the default generic SQLite strategy and explicit H2 class guard.
+  sqlite <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(sqlite), add = TRUE)
+  DBI::dbWriteTable(sqlite, "fixture", data.frame(id = c("demo-p1","demo-p2")))
+  q <- "SELECT id FROM fixture WHERE id >= ? ORDER BY id"
+  stable <- fhiretl::etl_preview_fhir(sqlite, q, mapping, params = list("demo-p1"),
+    dry_run = FALSE, expected_engine_shas = pins)
+  stopifnot(stable$manifest$resources == 2L, is.null(stable$manifest$source_binding),
+    fails_with(fhiretl::etl_stream_dbi(sqlite, q, params = list("demo-p1"), strategy = "h2-rjdbc"), "tested RJDBC"))
+  cat("DEFAULT SQLITE REGRESSION PASS; unrelated DBI class rejected by explicit H2 strategy.\n")
   # Isolated source broker proof only, not an fhiretl adapter API. The bounded
   # materialized rows feed the fhirbuild graph directly with caller mapping.
   graph <- fhirbuild::build_graph(list(h2_synthetic = fhirbuild::build_source(rows, mapping)))

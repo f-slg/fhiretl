@@ -33,7 +33,7 @@ jobs:
         env:
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          install.packages(c("remotes", "digest", "jsonlite"))
+          install.packages(c("remotes", "digest", "jsonlite", "RSQLite", "testthat"))
           remotes::install_version("DBI", version = "1.4.0", upgrade = "never")
           remotes::install_version("rJava", version = "1.0-18", upgrade = "never")
           remotes::install_version("RJDBC", version = "0.2-10", upgrade = "never")
@@ -60,3 +60,10 @@ jobs:
           fi
           printf '%s  %s\n' "$sha" "$jar" | sha256sum --check -
           FHIRETL_H2_TEST=1 H2_JAR="$jar" H2_EXPECTED_SHA="$sha" Rscript tests/integration/h2-rjdbc.R
+      - name: Default generic DBI and preview regression tests
+        shell: Rscript {0}
+        run: |
+          library(fhiretl)
+          testthat::test_file("tests/testthat/test-source-dbi.R", stop_on_failure = TRUE)
+          testthat::test_file("tests/testthat/test-preview-fhir.R", stop_on_failure = TRUE)
+          testthat::test_file("tests/testthat/test-preview-budget.R", stop_on_failure = TRUE)
