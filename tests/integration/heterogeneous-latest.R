@@ -28,15 +28,22 @@ check_bundle <- function(x,ids,lexemes) {
   stopifnot(length(resources)==2L,
     setequal(vapply(resources,function(z) z[["id",exact=TRUE]],character(1)),ids),
     all(vapply(resources,function(z) identical(z[["resourceType",exact=TRUE]],"Observation"),logical(1))))
-  v <- fhirviews::view_create("Observation",c(id="getResourceKey()",status="status"))
+  v <- list(resourceType="ViewDefinition",name="qa_heterogeneous",status="active",
+    resource="Observation",select=list(list(column=list(
+      list(name="resource_id",path="getResourceKey()",type="id"),
+      list(name="obs_status",path="status",type="code")))))
   projected <- fhirviews::view_run(resources,v)
-  stopifnot(nrow(projected)==2L,setequal(projected$id,ids),all(projected$status=="final"))
+  stopifnot(nrow(projected)==2L,setequal(projected$resource_id,ids),all(projected$obs_status=="final"))
   invisible(TRUE)
 }
 refuse <- function(label,x) {
   err <- tryCatch(force(x),error=identity)
   stopifnot(inherits(err,"fhiretl_error"))
-  cat("HETEROGENEOUS_REFUSAL", mode,label,"PASS\n")
+  pattern <- switch(label,row_limit="row limit",bare_double="wrapper",
+    projected_null_or_missing="Missing or null",missing_weight="Missing or null",NULL)
+  if (!is.null(pattern)) stopifnot(grepl(pattern,conditionMessage(err),ignore.case=TRUE))
+  if (label=="null_required_identity") stopifnot(err$phase %in% c("callback","preview"))
+  cat("HETEROGENEOUS_REFUSAL", mode,label,"phase",err$phase,"PASS\n")
   invisible(err)
 }
 postgres_case <- function() {
@@ -71,6 +78,7 @@ postgres_case <- function() {
   b <- etl_preview_fhir(con,q,m,params=list("demo-o1"),batch_size=2L,max_rows=2L,
      dry_run=FALSE,expected_engine_shas=pins,previous=a$manifest)
   stopifnot(b$reconciliation=="identical")
+  cat("HETEROGENEOUS_POSITIVE",mode,"exact output, strict JSON, local view, replay PASS\n")
   refuse("row_limit",etl_preview_fhir(con,q,m,params=list("demo-o1"),max_rows=1L,
     dry_run=FALSE,expected_engine_shas=pins))
   null_q <- sub("SELECT id,","SELECT NULL::text AS id,",q,fixed=TRUE)
@@ -113,6 +121,7 @@ mysql_case <- function() {
   b <- etl_preview_fhir(con,q,m,params=list("demo-o1"),batch_size=2L,max_rows=2L,
      dry_run=FALSE,expected_engine_shas=pins,previous=a$manifest)
   stopifnot(b$reconciliation=="identical")
+  cat("HETEROGENEOUS_POSITIVE",mode,"exact output, strict JSON, local view, replay PASS\n")
   refuse("row_limit",etl_preview_fhir(con,q,m,params=list("demo-o1"),max_rows=1L,
     dry_run=FALSE,expected_engine_shas=pins))
   null_q <- sub("SELECT id,","SELECT CAST(NULL AS CHAR) AS id,",q,fixed=TRUE)
@@ -139,6 +148,7 @@ mongo_case <- function() {
   stopifnot(!grepl('"note"',a$bundle_json,fixed=TRUE))
   b <- etl_preview_mongo(m,cols,map,batch_size=2L,max_rows=2L,dry_run=FALSE,expected_engine_shas=pins,previous=a$manifest)
   stopifnot(b$reconciliation=="identical",m$count()==2L)
+  cat("HETEROGENEOUS_POSITIVE",mode,"exact output, strict JSON, local view, replay PASS\n")
   refuse("row_limit",etl_preview_mongo(m,cols,map,max_rows=1L,dry_run=FALSE,expected_engine_shas=pins))
   refuse("projected_null_or_missing",etl_preview_mongo(m,c(cols,note="text"),map,max_rows=2L,dry_run=FALSE,expected_engine_shas=pins))
   invalid <- mongolite::mongo("invalid",db="fixture",url="mongodb://127.0.0.1:27017")
