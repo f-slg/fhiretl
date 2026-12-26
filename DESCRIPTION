@@ -25,6 +25,7 @@ Imports:
 Suggests:
     fhirbuild (>= 0.1.0.9001),
     mongolite,
+    httr2,
     RSQLite,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

@@ -198,3 +198,12 @@ numeric or nested-document flattening: unsupported encodings and missing/null
 required fields fail closed. Default plan does not submit a find query. The
 same fhirbuild offline R4 graph and snapshot reconciliation are used. See
 [ADR 0003](docs/adr/0003-mongo-preview.md) and CI for verified scope.
+
+### Test-only FHIR destination (experimental)
+
+`etl_transaction_preview()` validates a narrow R4 transaction plan offline;
+explicit `execute = TRUE` is restricted to a literal HTTP loopback mock. It
+requires version-preconditioned PUT, checks CapabilityStatement, reconciles
+entry status and identity with redacted OperationOutcome severity counts, and
+never retries POST. No production transport, authentication or server-side
+clinical conformance claim. See [ADR 0004](docs/adr/0004-destination-mock.md).
