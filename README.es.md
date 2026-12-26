@@ -106,3 +106,8 @@ La prueba dedicada R4 compara catálogos exactos y verifica proyección común
 id/versión y replay de los 143 tipos ordinarios; Bundle/Binary/Parameters tienen
 ruta explícita separada y se rechazan en ETL genérico. No es validación clínica
 ni cobertura completa de elementos. Ver [ADR 0013](docs/adr/0013-all-r4-etl-coverage.md).
+
+La ruta experimental `etl_preview_structural()` usa modelos locales fijados
+de fhircore/fhirbuild para Patient/Observation sintéticos R4B/R5. No reutiliza
+mapeos R4 ni escribe a un servidor; validación estructural limitada con alcance
+explícito, no clínica. Ver [ADR 0014](docs/adr/0014-versioned-structural-preview.md).

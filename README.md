@@ -326,3 +326,12 @@ content digest and replay. Special Bundle/Binary/Parameters are refused by
 generic ETL and have separate explicit synthetic payload checks. Abstract and
 unknown types fail closed. This is not full element coverage or clinical
 validation. See [ADR 0013](docs/adr/0013-all-r4-etl-coverage.md).
+
+### Experimental version-specific offline DBI preview
+
+Separate `etl_preview_structural()` path uses exact shared fhircore/fhirbuild
+model bytes to assemble restricted synthetic Patient/Observation for R4B/R5.
+Explicit mapping, text source values, synthetic scoped IDs, exact dependency
+pins, bounds and model-specific replay; requires a local pinned model directory.
+No R4 mapping reuse, no server, clinical validation or SQL-on-FHIR for these
+releases. See [ADR 0014](docs/adr/0014-versioned-structural-preview.md).

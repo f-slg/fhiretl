@@ -15,7 +15,9 @@ Description: Orchestrates local, reproducible extract, transform and load
     Provides bounded relational and document source previews using optional
     'fhirbuild' for resource construction (sources at
     <https://github.com/f-slg/fhirbuild>) and a synthetic loopback-only
-    transaction review experiment. The current implementation is intended
+    transaction review experiment. Optional exact model metadata from
+    'fhircore' (<https://github.com/f-slg/fhircore>) supports a restricted
+    synthetic structural preview. The current implementation is intended
     for development and testing, not clinical deployment.
 License: MIT + file LICENSE
 Encoding: UTF-8
@@ -28,6 +30,7 @@ Imports:
     methods
 Suggests:
     fhirbuild (>= 0.1.0.9001),
+    fhircore (>= 0.0.0.9000),
     mongolite,
     httr2,
     RSQLite,
