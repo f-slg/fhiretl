@@ -189,3 +189,12 @@ other releases before SQL. Additional branch CI tests DuckDB and disposable
 MariaDB with prepared queries and explicit DECIMAL/BIGINT text casts; consult
 CI logs for actual results. This does not imply MySQL compatibility. Oracle,
 SQL Server and MongoDB remain future driver-specific integrations.
+
+### MongoDB (experimental, stacked document branch)
+
+`etl_preview_mongo()` reads a bounded mongolite projected cursor, preserving
+explicit ObjectId, Decimal128 scale and ISO UTC BSON date wrappers. No implicit
+numeric or nested-document flattening: unsupported encodings and missing/null
+required fields fail closed. Default plan does not submit a find query. The
+same fhirbuild offline R4 graph and snapshot reconciliation are used. See
+[ADR 0003](docs/adr/0003-mongo-preview.md) and CI for verified scope.

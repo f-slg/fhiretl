@@ -24,6 +24,7 @@ Imports:
     jsonlite
 Suggests:
     fhirbuild (>= 0.1.0.9001),
+    mongolite,
     RSQLite,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

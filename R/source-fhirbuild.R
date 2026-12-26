@@ -40,6 +40,11 @@ etl_preview_fhir <- function(con, query, mapping, params = list(),
       fhirbuild::build_source(data, mapping),
       warning = function(w) .abort_etl("preview", "Construction emitted a warning."))
   })
+  .finish_preview(sources, stream, previous, include_bundle, target_fhir_version)
+}
+
+# Shared graph and reconciliation for relational and document sources.
+.finish_preview <- function(sources, stream, previous, include_bundle, target_fhir_version) {
   built <- .safe(withCallingHandlers({
     if (stream$rows == 0) {
       '{"resourceType":"Bundle","type":"collection","entry":[]}'
