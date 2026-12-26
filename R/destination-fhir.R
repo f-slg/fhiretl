@@ -131,6 +131,8 @@ etl_transaction_preview <- function(bundle_json, base_url, execute = FALSE,
   # Hard gate: never contact a remote or real FHIR destination in this prototype.
   if (!startsWith(base, "http://127.0.0.1:"))
     .abort_etl("destination", "Execution is restricted to a disposable HTTP loopback test service.")
+  if (!setequal(names(bundle), c("resourceType", "type", "entry")))
+    .abort_etl("destination", "Synthetic execution requires only Bundle resourceType, type and entry.")
   if (!identical(Sys.getenv("FHIRETL_MOCK_DESTINATION"), "1"))
     .abort_etl("destination", "Set the isolated mock fixture flag before test execution.")
   # Synthetic-only fence for independently verified mock writes. No names,
@@ -186,7 +188,10 @@ etl_transaction_preview <- function(bundle_json, base_url, execute = FALSE,
   # FHIR transaction-response is in request-entry order. Require matching
   # logical resource location; never follow locations or expose diagnostics.
   report <- tryCatch(lapply(seq_along(rows), function(i) {
-    e <- x[["entry", exact = TRUE]][[i]]$response
+    response_entry <- x[["entry", exact = TRUE]][[i]]
+    if (!.dest_object(response_entry)) stop("invalid response entry")
+    e <- response_entry[["response", exact = TRUE]]
+    if (!.dest_object(e)) stop("invalid response object")
     if (!.dest_text(e[["status", exact = TRUE]]) || !grepl("^[1-5][0-9]{2}($| )", e[["status", exact = TRUE]]))
       stop("invalid status")
     loc <- e[["location", exact = TRUE]]

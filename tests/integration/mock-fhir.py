@@ -66,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location", "http://127.0.0.1:8765/escaped")
             self.end_headers()
             return
-        entries = [{"response": {("statusExtra" if path == "/partialstatus" else "status"):"200 OK",
+        entries = [{("responseExtra" if path == "/partialresponse" else "response"): {("statusExtra" if path == "/partialstatus" else "status"):"200 OK",
                    ("locationExtra" if path == "/partiallocation" else "location"): "Patient/" + ("wrong" if path == "/wrong" else e["resource"]["id"]) + "/_history/2",
                    "outcome":{"resourceType":"OperationOutcome","issue":[
                      {"severity":"warning","code":"informational","diagnostics":"SYNTHETIC_SECRET"}]}}}
