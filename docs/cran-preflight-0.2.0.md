@@ -39,3 +39,9 @@ check can deliberately omit unpublished Suggests using _R_CHECK_FORCE_SUGGESTS_=
 but that is not a final CRAN-ready verdict.
 
 Exact staged source pins for this CI: fhircore a93e04227ff6086804ff158f37e9ba713858b098; fhirbuild 93669206fe3fd81553fe9380875f462c0dca56ce. Built as source tarballs in the isolated runner before checking fhiretl, not via GitHub installs. The small separate R5 fixture exercises exact released version capabilities without RemoteSha and explicit model mismatch refusal.
+
+## Exact successful preflight
+
+[Run 51987499325](https://github.com/f-slg/fhiretl/actions/runs/51987499325), tested source `1774c8abcad3852a88ecb7f8a9a4c909715db5fe`: staged upstream proposed tarballs, CRAN fhirviews 0.5.1, R CMD check --as-cran --no-manual Status OK (0 errors, 0 warnings, 0 notes; incoming remote checks disabled). The source tarball was 42,455 bytes, SHA-256 `bb0039e50c97fa88ad8e5cbdbee562eac750c66ea315811f89d18ae58dfa2fa4`, contents audit passed. No assets uploaded.
+
+Separate R5 structural regression installed the exact built tarball with no RemoteSha metadata: two synthetic Patients, exact fields/readback/replay, pinned official model fingerprint, refusal of wrong model and candidate SHA mismatch. This is local structure assembly, not clinical or semantic validation. Other release-mode model paths are still only covered by previous exact candidate tests until explicitly rerun on the stable source chain. All upstream proposals remain unpublished on CRAN, so final availability, cross-platform/devel, manual and full incoming checks remain required. No publication or submission.
