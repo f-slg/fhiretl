@@ -8,3 +8,4 @@
 ^CONTRIBUTING\.md$
 ^CITATION\.cff$
 ^docs$
+^tests/integration$

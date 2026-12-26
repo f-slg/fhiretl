@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   check:
+    if: github.ref_name != 'feature/dbi-fhir-preview' && github.head_ref != 'feature/dbi-fhir-preview'
     strategy:
       fail-fast: false
       matrix:

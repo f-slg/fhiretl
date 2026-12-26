@@ -167,3 +167,19 @@ provided; other driver support remains unverified. It does not yet transform
 or deliver resources to FHIR; the planned outbound adapter delegates mapping
 to fhirbuild and client protocol operations to fhirviews. No FHIR writes are
 enabled by default or implemented by this prototype.
+
+## Experimental DBI-to-FHIR offline preview
+
+The separate feature branch adds `etl_preview_fhir()`, delegating construction
+and global graph checks to optional fhirbuild. Default dry run submits no SQL;
+explicit `dry_run = FALSE` reads a trusted, ordered and bounded SELECT and
+produces an offline collection digest and resource-count reconciliation. The
+optional collection JSON is sensitive; no FHIR destination or server write
+is supported. A previous manifest compares exact identity set, serialized
+collection and engine versions. The query must have consistent snapshot and
+stable ordering; entire bounded graph remains in memory. Exact numerics should
+be explicitly cast to text where the driver would otherwise round them.
+
+The feature-specific CI lane pins fhirviews and fhirbuild candidate commits,
+checks SQLite unit tests and exercises RPostgres against a disposable PostgreSQL
+service with synthetic rows. Other source drivers remain unverified.
