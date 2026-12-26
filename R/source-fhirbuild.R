@@ -15,13 +15,18 @@
 etl_preview_fhir <- function(con, query, mapping, params = list(),
                              batch_size = 1000L, max_rows = 10000L,
                              dry_run = TRUE, previous = NULL,
-                             include_bundle = FALSE) {
+                             include_bundle = FALSE, target_fhir_version = "R4") {
+  if (!is.character(target_fhir_version) || length(target_fhir_version) != 1L ||
+      is.na(target_fhir_version) || !target_fhir_version %in% c("R4", "4.0.1"))
+    .abort_etl("preview", "Only FHIR R4 (4.0.1) construction is supported.")
+  target_fhir_version <- "4.0.1"
   if (!is.logical(include_bundle) || length(include_bundle) != 1L ||
       is.na(include_bundle)) .abort_etl("preview", "include_bundle must be TRUE or FALSE.")
   plan <- etl_stream_dbi(con, query, params, batch_size = batch_size,
                         max_rows = max_rows, dry_run = TRUE)
   if (!is.logical(dry_run) || length(dry_run) != 1L || is.na(dry_run))
     .abort_etl("preview", "dry_run must be TRUE or FALSE.")
+  plan$target_fhir_version <- target_fhir_version
   if (dry_run) return(plan)
   if (!requireNamespace("fhirbuild", quietly = TRUE))
     .abort_etl("preview", "Install the supported fhirbuild development candidate.")
@@ -60,7 +65,8 @@ etl_preview_fhir <- function(con, query, mapping, params = list(),
     .abort_etl("preview", "Source rows and unique resource identities must reconcile.")
   identity_sha <- .preview_sha(paste(sort(keys, method = "radix"), collapse = "\n"))
   engine <- list(fhirviews = .preview_engine("fhirviews"), fhirbuild = .preview_engine("fhirbuild"))
-  manifest <- list(contract = "fhiretl-r4-preview-v1", source_rows = stream$rows,
+  manifest <- list(contract = "fhiretl-r4-preview-v2", target_fhir_version = target_fhir_version,
+                   source_rows = stream$rows,
                    resources = length(keys), identity_sha256 = identity_sha,
                    collection_sha256 = .preview_sha(built), engines = engine)
   if (!is.null(previous)) {

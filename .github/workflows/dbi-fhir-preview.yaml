@@ -13,6 +13,7 @@ jobs:
       FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
       FHIRETL_EXPECT_FHIRBUILD_SHA: "0b63846e376386d972b1b949d51a46e2ad242637"
       FHIRETL_POSTGRES_TEST: "1"
+      FHIRETL_ADDITIONAL_DRIVER_TEST: "1"
       R_KEEP_PKG_SOURCE: "yes"
     services:
       postgres:
@@ -23,6 +24,20 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      mariadb:
+        image: mariadb:11.4.5
+        env:
+          MARIADB_ROOT_PASSWORD: synthetic-root
+          MARIADB_DATABASE: fixture
+          MARIADB_USER: fixture
+          MARIADB_PASSWORD: synthetic-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
@@ -38,7 +53,7 @@ jobs:
         shell: Rscript {0}
         run: |
           install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
-                             "jsonlite", "RSQLite", "RPostgres", "testthat"))
+                             "jsonlite", "RSQLite", "RPostgres", "duckdb", "RMariaDB", "testthat"))
           expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
           remotes::install_github("f-slg/fhirviews", ref = expected,
                                   dependencies = NA, upgrade = "never",
@@ -66,3 +81,5 @@ jobs:
           Rscript tests/integration/postgres-preview.R
       - name: Bounded synthetic PostgreSQL scale exercises (1k and 10k)
         run: /usr/bin/time -v Rscript tests/integration/postgres-scale.R 1000 10000
+      - name: Verify DuckDB and disposable MariaDB extraction
+        run: Rscript tests/integration/additional-drivers.R

@@ -183,3 +183,9 @@ be explicitly cast to text where the driver would otherwise round them.
 The feature-specific CI lane pins fhirviews and fhirbuild candidate commits,
 checks SQLite unit tests and exercises RPostgres against a disposable PostgreSQL
 service with synthetic rows. Other source drivers remain unverified.
+
+The feature preview accepts explicitly only FHIR R4 (4.0.1), and rejects
+other releases before SQL. Additional branch CI tests DuckDB and disposable
+MariaDB with prepared queries and explicit DECIMAL/BIGINT text casts; consult
+CI logs for actual results. This does not imply MySQL compatibility. Oracle,
+SQL Server and MongoDB remain future driver-specific integrations.

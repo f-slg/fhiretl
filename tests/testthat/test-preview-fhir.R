@@ -27,3 +27,15 @@ test_that("offline SQLite preview is bounded, deterministic and reconciles", {
   expect_error(etl_preview_fhir(con, q, m, list("demo-p1"), batch_size = 1L,
                                dry_run = FALSE), class = "fhiretl_error")
 })
+
+test_that("only exact R4 version is supported even on dry-run plans", {
+  skip_if_not_installed("RSQLite")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  for (version in c("R4B", "R5", "R6", "4.3.0", "5.0.0", "6.0.0", NA_character_)) {
+    expect_error(etl_preview_fhir(con, "SELECT id FROM missing", NULL,
+                 target_fhir_version = version), "Only FHIR R4")
+  }
+  plan <- etl_preview_fhir(con, "SELECT id FROM missing", NULL, target_fhir_version = "4.0.1")
+  expect_identical(plan$target_fhir_version, "4.0.1")
+})

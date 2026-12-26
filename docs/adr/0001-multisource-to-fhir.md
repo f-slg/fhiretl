@@ -39,8 +39,7 @@ caller's approved secrets facilities, never package configuration or logs.
 
 ## Connector matrix
 
-Only the local SQLite adapter is initially exercised in this package's
-synthetic tests. All other cells are planned integrations, not verified support.
+The stacked experimental feature branch exercises synthetic SQLite and isolated PostgreSQL 16.8, and adds dedicated DuckDB and MariaDB 11.4.5 checks (see branch CI logs for outcomes). Only the particular checked configurations and capabilities may be claimed. MySQL, Oracle, SQL Server and MongoDB remain unverified; MariaDB test results do not imply MySQL equivalence. The offline preview explicitly accepts R4/4.0.1 only; other versions fail before reads.
 
 | Source | Proposed R driver / protocol | Critical contract to verify |
 |---|---|---|
