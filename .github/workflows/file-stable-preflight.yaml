@@ -1,4 +1,4 @@
-name: Development file staging: stable dependency preflight
+name: "Development file staging: stable dependency preflight"
 on:
   push:
     branches: ['candidate/0.2.0-file-staging']
