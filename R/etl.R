@@ -59,8 +59,16 @@
 # In particular a JSON string or array of strings must never be interpreted
 # as a file name by an upstream input parser. Bundle unpacking is not
 # part of this adapter's contract.
+.r4_row_types <- function() {
+  types <- readLines(system.file("extdata", "r4-resource-types-143.txt", package = "fhiretl"), warn = FALSE)
+  if (length(types) != 143L || anyDuplicated(types))
+    .abort_etl("schema", "The frozen R4 row resource registry is incompatible.")
+  types
+}
+
 .preflight <- function(paths, batch_size) {
   count <- 0
+  known_types <- .r4_row_types()
   for (i in seq_along(paths)) {
     scan_one <- function(path) {
       source <- if (grepl("\\.gz$", path, ignore.case = TRUE)) {
@@ -87,8 +95,7 @@
           kind <- if (is.list(resource)) resource[["resourceType"]] else NULL
           if (!startsWith(trimws(txt), "{") ||
               !is.character(kind) || length(kind) != 1L ||
-              is.na(kind) || !grepl("^[A-Z][A-Za-z0-9]*$", kind) ||
-              identical(kind, "Bundle")) {
+              is.na(kind) || !grepl("^[A-Z][A-Za-z0-9]*$", kind)) {
             .abort_etl("input", "Each nonblank line must be a JSON FHIR resource object (not a Bundle).",
                        line = offset + j, file_index = i)
           }
@@ -281,6 +288,9 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   paths <- .paths(files)
   hashes <- .identities(paths)
   v <- .safe(fhirviews::vista_leer(view), "schema", "Invalid ViewDefinition.")
+  if (!is.character(v[["resource"]]) || length(v[["resource"]]) != 1L ||
+      is.na(v[["resource"]]) || !v[["resource"]] %in% .r4_row_types())
+    .abort_etl("schema", "View resource must be a known R4 row resource; special-payload or unknown types require explicit handling.")
   column_types <- .contract(v)
   view_json <- .safe(as.character(fhirviews::vista_json(v, bonito = FALSE)),
                      "schema", "Could not serialize ViewDefinition.")

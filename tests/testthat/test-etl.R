@@ -213,3 +213,16 @@ test_that("SQLite analytic decimal storage explicitly is not exact", {
   expect_false(identical(DBI::dbGetQuery(con, "SELECT printf('%!.26g', value) AS txt FROM observations")$txt,
                          "9007199254740993.01"))
 })
+
+test_that("R4 special, abstract and unknown resource types are not flattened in generic ETL", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  file <- local_test_file(one_patient)
+  on.exit(unlink(file), add = TRUE)
+  v <- fixture("patients-view.json")
+  for (kind in c("Bundle", "Binary", "Parameters", "Resource", "DomainResource", "NotAFhirType")) {
+    writeLines(sprintf('{"resourceType":"%s","id":"demo"}', kind), file)
+    expect_error(etl_run(file, v, con, "patients"), "known R4 row resource")
+    expect_null(etl_checkpoint(con, "patients"))
+  }
+})

@@ -101,3 +101,8 @@ La [preparación técnica CRAN](docs/cran-preflight.md) construye el tarball y
 ejecuta R CMD check --as-cran con dependencias fijadas en staging. No implica
 envío ni aceptación. fhircore/fhirbuild aún son candidatos fuera de CRAN;
 deben resolverse dependencias, versión final y pruebas en varias plataformas.
+
+La prueba dedicada R4 compara catálogos exactos y verifica proyección común
+id/versión y replay de los 143 tipos ordinarios; Bundle/Binary/Parameters tienen
+ruta explícita separada y se rechazan en ETL genérico. No es validación clínica
+ni cobertura completa de elementos. Ver [ADR 0013](docs/adr/0013-all-r4-etl-coverage.md).

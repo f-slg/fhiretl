@@ -317,3 +317,12 @@ no Docker labs, jars or health data in the tarball. The optional fhirbuild
 and fhircore projects are development candidates, not yet CRAN releases;
 final release dependencies, multi-platform checks and maintainer review are
 required before any formal submission.
+
+### Dedicated all-resource ETL gate
+
+The experimental mixed R4 gate checks the exact fhircore/fhirviews/fhiretl
+catalogue agreement and every ordinary resource's common id/version projection,
+content digest and replay. Special Bundle/Binary/Parameters are refused by
+generic ETL and have separate explicit synthetic payload checks. Abstract and
+unknown types fail closed. This is not full element coverage or clinical
+validation. See [ADR 0013](docs/adr/0013-all-r4-etl-coverage.md).
