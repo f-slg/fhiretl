@@ -4,7 +4,8 @@
 \usage{
 etl_preview_fhir(con, query, mapping, params = list(),
   batch_size = 1000L, max_rows = 10000L, dry_run = TRUE,
-  previous = NULL, include_bundle = FALSE, target_fhir_version = "R4")
+  previous = NULL, include_bundle = FALSE, target_fhir_version = "R4",
+  byte_limits = .preview_byte_defaults(), expected_engine_shas = NULL)
 }
 \arguments{
 \item{con}{Open DBI connection using read-only permissions.}
@@ -16,6 +17,8 @@ etl_preview_fhir(con, query, mapping, params = list(),
 \item{dry_run}{If TRUE, no query is submitted. FALSE constructs an offline preview.}
 \item{previous}{Optional preceding preview manifest for whole-snapshot reconciliation.}
 \item{include_bundle}{If TRUE, include the raw collection JSON; default FALSE.}
+\item{byte_limits}{Named numeric vector of positive byte limits: field, document, batch and total. Measured after driver fetch, before accumulating sources.}
+\item{expected_engine_shas}{Optional named exact Git SHAs for fhirbuild and/or fhirviews; checked before execution.}
 \item{target_fhir_version}{R4 or 4.0.1 only. Other releases are rejected before querying.}
 }
 \value{Redacted source plan or offline preview with manifest and comparison status.}

@@ -15,7 +15,8 @@
 etl_preview_fhir <- function(con, query, mapping, params = list(),
                              batch_size = 1000L, max_rows = 10000L,
                              dry_run = TRUE, previous = NULL,
-                             include_bundle = FALSE, target_fhir_version = "R4") {
+                             include_bundle = FALSE, target_fhir_version = "R4",
+                             byte_limits = .preview_byte_defaults(), expected_engine_shas = NULL) {
   if (!is.character(target_fhir_version) || length(target_fhir_version) != 1L ||
       is.na(target_fhir_version) || !target_fhir_version %in% c("R4", "4.0.1"))
     .abort_etl("preview", "Only FHIR R4 (4.0.1) construction is supported.")
@@ -26,21 +27,28 @@ etl_preview_fhir <- function(con, query, mapping, params = list(),
                         max_rows = max_rows, dry_run = TRUE)
   if (!is.logical(dry_run) || length(dry_run) != 1L || is.na(dry_run))
     .abort_etl("preview", "dry_run must be TRUE or FALSE.")
+  limits <- .preview_limits(byte_limits)
+  expected <- .preview_expected_shas(expected_engine_shas)
+  plan$byte_limits <- limits
+  plan$expected_engine_shas <- expected
   plan$target_fhir_version <- target_fhir_version
   if (dry_run) return(plan)
-  if (!requireNamespace("fhirbuild", quietly = TRUE))
-    .abort_etl("preview", "Install the supported fhirbuild development candidate.")
+  .preview_handshake(expected)
   # Capture only bounded typed batches, then verify the entire graph.
   # The source query must have deterministic ordering and a consistent snapshot.
   sources <- list()
+  bytes <- 0
   stream <- etl_stream_dbi(con, query, params, batch_size = batch_size,
                            max_rows = max_rows, dry_run = FALSE,
                            callback = function(data, n) {
+    bytes <<- .preview_add_bytes(.preview_rows_bytes(data, limits), bytes, limits)
     sources[[paste0("batch", n)]] <<- withCallingHandlers(
       fhirbuild::build_source(data, mapping),
       warning = function(w) .abort_etl("preview", "Construction emitted a warning."))
   })
-  .finish_preview(sources, stream, previous, include_bundle, target_fhir_version)
+  result <- .finish_preview(sources, stream, previous, include_bundle, target_fhir_version)
+  result$source_payload_bytes <- bytes
+  result
 }
 
 # Shared graph and reconciliation for relational and document sources.

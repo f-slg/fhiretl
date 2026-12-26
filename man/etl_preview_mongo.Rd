@@ -4,7 +4,8 @@
 \usage{
 etl_preview_mongo(collection, columns, mapping, query = "{}",
   batch_size = 1000L, max_rows = 10000L, dry_run = TRUE,
-  previous = NULL, include_bundle = FALSE, target_fhir_version = "R4")
+  previous = NULL, include_bundle = FALSE, target_fhir_version = "R4",
+  byte_limits = .preview_byte_defaults(), expected_engine_shas = NULL)
 }
 \arguments{
 \item{collection}{Caller-owned mongolite collection with read-only permissions.}
@@ -17,6 +18,8 @@ text, oid, decimal or date.}
 \item{dry_run}{TRUE returns a plan without source query.}
 \item{previous}{Optional previous snapshot manifest.}
 \item{include_bundle}{Include sensitive offline collection JSON if TRUE.}
+\item{byte_limits}{Named numeric vector of positive byte limits: field, document, batch and total. Measured after driver fetch, before accumulating sources.}
+\item{expected_engine_shas}{Optional named exact Git SHAs for fhirbuild and/or fhirviews; checked before execution.}
 \item{target_fhir_version}{R4 or 4.0.1 only.}
 }
 \value{A redacted plan or offline construction preview.}

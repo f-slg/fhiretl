@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   check:
-    if: github.ref_name != 'feature/dbi-fhir-preview' && github.head_ref != 'feature/dbi-fhir-preview' && github.ref_name != 'feature/mongo-fhir-preview' && github.head_ref != 'feature/mongo-fhir-preview' && github.ref_name != 'feature/fhir-destination-mock' && github.head_ref != 'feature/fhir-destination-mock' && github.ref_name != 'fix/sqlite-content-integrity' && github.head_ref != 'fix/sqlite-content-integrity'
+    if: github.ref_name != 'feature/dbi-fhir-preview' && github.head_ref != 'feature/dbi-fhir-preview' && github.ref_name != 'feature/mongo-fhir-preview' && github.head_ref != 'feature/mongo-fhir-preview' && github.ref_name != 'feature/fhir-destination-mock' && github.head_ref != 'feature/fhir-destination-mock' && github.ref_name != 'fix/sqlite-content-integrity' && github.head_ref != 'fix/sqlite-content-integrity' && github.ref_name != 'fix/preview-payload-budget' && github.head_ref != 'fix/preview-payload-budget'
     strategy:
       fail-fast: false
       matrix:

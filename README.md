@@ -217,3 +217,11 @@ Legacy checkpoints without content digest require a new managed table.
 The separate source-to-resource preview preserves explicit decimal text under
 tested contracts; this does not make analytic SQL decimal output exact.
 See [ADR 0005](docs/adr/0005-content-integrity.md).
+
+### Payload bounds and optional engine SHA handshake
+
+Bounded DBI/Mongo previews additionally enforce field, row/document, batch
+and cumulative source payload sizes before retaining batches. This does not
+bound driver prefetch or the global R graph heap. Optional exact Git SHA pins
+check installed engines before source reads; stable callers can omit pins
+and use the supported API. See [ADR 0006](docs/adr/0006-payload-bounds.md).

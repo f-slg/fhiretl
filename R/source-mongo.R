@@ -52,7 +52,8 @@
 etl_preview_mongo <- function(collection, columns, mapping, query = "{}",
                                batch_size = 1000L, max_rows = 10000L,
                                dry_run = TRUE, previous = NULL,
-                               include_bundle = FALSE, target_fhir_version = "R4") {
+                               include_bundle = FALSE, target_fhir_version = "R4",
+                               byte_limits = .preview_byte_defaults(), expected_engine_shas = NULL) {
   if (!is.character(target_fhir_version) || length(target_fhir_version) != 1L ||
       is.na(target_fhir_version) || !target_fhir_version %in% c("R4", "4.0.1"))
     .abort_etl("preview", "Only FHIR R4 (4.0.1) construction is supported.")
@@ -78,10 +79,14 @@ etl_preview_mongo <- function(collection, columns, mapping, query = "{}",
   plan <- list(status = "dry-run", target_fhir_version = "4.0.1",
                driver = "mongolite", query_sha256 = .preview_sha(query),
                projected_count = length(columns), batch_size = batch_size, max_rows = max_rows)
+  limits <- .preview_limits(byte_limits)
+  expected <- .preview_expected_shas(expected_engine_shas)
+  plan$byte_limits <- limits
+  plan$expected_engine_shas <- expected
   if (dry_run) return(plan)
-  if (!requireNamespace("mongolite", quietly = TRUE) ||
-      !requireNamespace("fhirbuild", quietly = TRUE))
-    .abort_etl("mongo", "Install mongolite and the supported fhirbuild development candidate.")
+  if (!requireNamespace("mongolite", quietly = TRUE))
+    .abort_etl("mongo", "Install mongolite for document extraction.")
+  .preview_handshake(expected)
   iter <- .safe(suppressMessages(collection$iterate(query = query, fields = fields,
                   sort = '{"_id":1}', limit = as.integer(max_rows + 1))),
                 "mongo", "Could not open the reviewed document cursor.")
@@ -90,6 +95,7 @@ etl_preview_mongo <- function(collection, columns, mapping, query = "{}",
   on.exit({rm(iter); invisible(gc())}, add = TRUE)
   sources <- list()
   rows <- 0
+  bytes <- 0
   batch <- 0L
   repeat {
     n <- as.integer(min(batch_size, as.double(max_rows) - rows + 1))
@@ -97,7 +103,10 @@ etl_preview_mongo <- function(collection, columns, mapping, query = "{}",
     if (!length(lines)) break
     if (rows + length(lines) > max_rows)
       .abort_etl("mongo", "Source row limit exceeded; the preview is incomplete.")
+    bytes <- .preview_mongo_bytes(lines, bytes, limits)
     data <- .mongo_frame(lines, columns)
+    # Bound decoded projected field UTF-8 sizes as well as raw JSON bytes.
+    .preview_rows_bytes(data, limits)
     batch <- batch + 1L
     sources[[paste0("batch", batch)]] <- .safe(withCallingHandlers(
       fhirbuild::build_source(data, mapping),
@@ -105,6 +114,8 @@ etl_preview_mongo <- function(collection, columns, mapping, query = "{}",
       "mongo", "Could not construct projected documents.")
     rows <- rows + length(lines)
   }
-  .finish_preview(sources, list(rows = rows, batches = batch),
-                  previous, include_bundle, "4.0.1")
+  result <- .finish_preview(sources, list(rows = rows, batches = batch),
+                            previous, include_bundle, "4.0.1")
+  result$source_payload_bytes <- bytes
+  result
 }
