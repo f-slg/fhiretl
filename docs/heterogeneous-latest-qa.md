@@ -27,3 +27,17 @@ projection of identities and status, deterministic replay and row bound refusal.
 This is structural/input and projection evidence, not clinical/base/profile or
 terminology conformance. No FHIR destination writes, server contacts beyond
 local test DBs, release/main change, or artifacts.
+
+## Observed exact results
+
+First run [52002161375](https://github.com/f-slg/fhiretl/actions/runs/52002161375) on QA source 222aa736613393eb7a3470d7be8fde508bf32d9b successfully initialized all services/dependencies and reached each positive exact lexical/strict JSON identity check, but the added QA view fixture used an auto-added id plus a duplicate id name. fhirviews correctly refused the duplicate ViewDefinition column, so complete tests were not recorded as successful. One harness-only correction switched to explicit resource_id/obs_status typed projection and checked intended refusal reasons; no runtime or pin change.
+
+[Final run 52002562398](https://github.com/f-slg/fhiretl/actions/runs/52002562398) exact QA source `77bcf367ad84308eb04ec396776812465081d8e9`: all three service digest pulls exactly match prior logs, all three actual fixture cases passed.
+
+| Engine / driver | Positive resources and exact values | Refusal checks |
+|---|---|---|
+| PostgreSQL 16.8 / RPostgres 1.5.0 | 2/3 rows, signed BIGINT 9223372036854775807, text DECIMAL 9007199254740993.01, UTC ms, NULL source read, 2 R4 Observation, strict shape and local view ID/status, identical replay. | Row-limit phase source, null required identity phase preview. |
+| MySQL Community 8.4.5 / RMariaDB 1.4.0 | 2/3 rows, unsigned BIGINT 18446744073709551615, text DECIMAL 9007199254740993.01, UTC ms, NULL source read, 2 R4 Observation, strict shape and local view ID/status, identical replay. | Row-limit phase source, null required identity phase preview. |
+| MongoDB 7.0.16 / mongolite 4.1.0 | 2 projected fixture ObjectIds, Decimal128 9007199254740993.01 and scale 72.00, UTC dates, 2 R4 Observation, strict shape and local view ID/status, identical replay. | Row limit, projected NULL, bare Double, missing weight: all phase mongo and expected reason. |
+
+6 synthetic resource previews, 8 intended refusals. All prior known engine counts unchanged. SQL read-only transaction evidence pertains to fixture connections after data creation; no Mongo role/authentication claim. This is exact bounded source, construction, strict input and local analytics evidence, not FHIR clinical/semantic/profile conformance or institutional deployment. No production data, external DB, FHIR destination or assets, no main/release changes.
