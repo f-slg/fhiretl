@@ -1,0 +1,94 @@
+name: Frozen ETL 0.2.0 preflight published fhirviews 0.5.1 only
+on:
+  push:
+    branches: ['qa/cran-frozen-051-only']
+    paths: ['.github/workflows/frozen-051-only.yaml','tools/frozen-051-only.sh']
+permissions:
+  contents: read
+jobs:
+  staged:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      ETL_SHA: 'c64693403fb1b0ef24b8477452f0848738b9a37e'
+      CORE_SHA: 'af19c2e66c9910ada47d05b273dc464cea5b518f'
+      BUILD_SHA: '5daf912fe55df48e7f20b7c8cda103540d83495c'
+      _R_CHECK_CRAN_INCOMING_REMOTE_: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Linux manual toolchain and native headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq texlive-latex-base texlive-latex-recommended texlive-fonts-recommended qpdf poppler-utils libcurl4-openssl-dev libssl-dev libxml2-dev libsasl2-dev libnode-dev
+          sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+      - name: Configure JVM on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+      - name: Install public CRAN baseline and dependencies
+        shell: Rscript {0}
+        run: |
+          mandatory<-c("DBI","digest","jsonlite","RSQLite","testthat","xml2","cli","httr2","rlang","V8","remotes")
+          install.packages(mandatory)
+          stopifnot(all(vapply(mandatory,requireNamespace,logical(1),quietly=TRUE)))
+          opt<-c("mongolite","rJava","RJDBC")
+          for(p in opt) try(install.packages(p),silent=TRUE)
+          missing<-opt[!vapply(opt,requireNamespace,logical(1),quietly=TRUE)]
+          cat("OPTIONAL_MISSING",paste(missing,collapse=","),"\n")
+          if(Sys.info()[["sysname"]]=="Linux") stopifnot(!length(missing))
+          install.packages("fhirviews")
+          if(!requireNamespace("fhirviews",quietly=TRUE)||as.character(packageVersion("fhirviews"))!="0.5.1")
+            remotes::install_version("fhirviews",version="0.5.1",upgrade="never",dependencies=NA,repos="https://cran.r-project.org")
+          stopifnot(as.character(packageVersion("fhirviews"))=="0.5.1",is.null(packageDescription("fhirviews")[["RemoteSha"]]),is.null(packageDescription("fhirviews")[["GithubSHA1"]]))
+          stopifnot(!requireNamespace("fhircore",quietly=TRUE),!requireNamespace("fhirbuild",quietly=TRUE))
+          cat("PUBLISHED_BASELINE_ONLY",as.character(packageVersion("fhirviews")),R.version.string,"\n")
+      - name: Stage exact frozen source inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/frozen051"; mkdir -p "$d"
+          for pkg in fhircore fhirbuild; do
+            if [[ "$pkg" == fhircore ]]; then sha="$CORE_SHA"; else sha="$BUILD_SHA"; fi
+            git init -q "$d/$pkg"
+            git -C "$d/$pkg" fetch --depth 1 "https://github.com/f-slg/$pkg.git" "$sha"
+            git -C "$d/$pkg" checkout --detach FETCH_HEAD
+            test "$(git -C "$d/$pkg" rev-parse HEAD)" = "$sha"
+          done
+          mkdir "$d/etl"
+          git archive "$ETL_SHA" | tar -x -C "$d/etl"
+          test "$(git rev-parse HEAD^)" = "$ETL_SHA"
+      - name: Linux offline fallback, staged as-cran check and manual
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="$(readlink /proc/self/ns/net)"
+          sudo unshare --net --fork -- bash -c '
+            set -euo pipefail
+            [[ "$(readlink /proc/self/ns/net)" != "$1" ]]
+            [[ "$(ip -o link show | awk -F"[: ]+" '\''{print $2}'\'')" == lo ]]
+            [[ -z "$(ip -o route show)" && -z "$(ip -6 -o route show)" ]]
+            echo "Verified no-egress namespace before ordinary builds/checks"
+            shift; user="$1"; shift
+            exec runuser -u "$user" -- env PATH="$1" HOME="$2" R_LIBS_USER="$3" JAVA_HOME="$4" LANG=C.UTF-8 TZ=UTC _R_CHECK_CRAN_INCOMING_REMOTE_=false bash "$5/tools/frozen-051-only.sh" "$6" linux
+          ' _ "$host" "$USER" "$PATH" "$HOME" "${R_LIBS_USER:-}" "$JAVA_HOME" "$PWD" "$RUNNER_TEMP/frozen051"
+      - name: Portable exact source check
+        if: runner.os != 'Linux'
+        shell: bash
+        run: bash tools/frozen-051-only.sh "$RUNNER_TEMP/frozen051" portable
