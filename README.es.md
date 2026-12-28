@@ -1,6 +1,6 @@
 # fhiretl
 
-**Flujos FHIR transaccionales y reproducibles en R: extracción acotada, construcción local y analítica.**
+**Flujos HL7® FHIR® transaccionales y reproducibles en R: extracción acotada, construcción local y analítica.**
 
 [English](README.md) · [Hoja de ruta](ROADMAP.md) · [Seguridad](SECURITY.md) · [Licencia MIT](LICENSE.md) · [Matriz de capacidades de los seis paquetes](https://github.com/f-slg/fhiretl/blob/acf89d0b50701b246f55e9006196b5647bbcca2d/docs/SIX-PACKAGE-CAPABILITY-MATRIX.md)
 
@@ -145,6 +145,6 @@ Las pruebas con datos ficticios no constituyen validación clínica ni autorizac
 
 Fuentes oficiales: [FHIR R4](https://hl7.org/fhir/R4/) · [Versiones FHIR](https://hl7.org/fhir/directory.html) · [SQL on FHIR](https://sql-on-fhir.org/) · [DBI](https://dbi.r-dbi.org/) · [Licencia y marca FHIR](https://hl7.org/fhir/R4/license.html)
 
-Código MIT; los estándares, drivers y terminologías de terceros mantienen sus licencias. HL7 y FHIR son marcas registradas de Health Level Seven International; su mención identifica la especificación técnica, no afiliación ni respaldo. No se afirma permiso de marca o aprobación del nombre.
+Código MIT; los estándares, drivers y terminologías de terceros mantienen sus licencias. HL7® y FHIR® son marcas registradas de Health Level Seven International; su mención identifica la especificación técnica, no afiliación ni respaldo. No se afirma permiso de marca o aprobación del nombre.
 
 Autor: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522).

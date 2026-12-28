@@ -1,6 +1,6 @@
 # fhiretl
 
-**Transactional FHIR analytics and bounded offline construction pipelines for R.**
+**Transactional HL7® FHIR® analytics and bounded offline construction pipelines for R.**
 
 [Español](README.es.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [MIT license](LICENSE.md) · [Six-project capability matrix](https://github.com/f-slg/fhiretl/blob/acf89d0b50701b246f55e9006196b5647bbcca2d/docs/SIX-PACKAGE-CAPABILITY-MATRIX.md)
 
@@ -217,6 +217,6 @@ The proposed packages are frozen for review, not submitted or accepted. Formal C
 
 [HL7 FHIR R4](https://hl7.org/fhir/R4/) · [FHIR releases](https://hl7.org/fhir/directory.html) · [SQL on FHIR](https://sql-on-fhir.org/) · [DBI](https://dbi.r-dbi.org/) · [HL7 FHIR licensing and trademarks](https://hl7.org/fhir/R4/license.html)
 
-Project code: [MIT](LICENSE.md); upstream standards, drivers and terminology retain their own licenses and attribution. HL7 and FHIR are registered trademarks of Health Level Seven International. Their use here identifies the technical specification, not organizational affiliation or endorsement; no trademark permission or naming approval is asserted.
+Project code: [MIT](LICENSE.md); upstream standards, drivers and terminology retain their own licenses and attribution. HL7® and FHIR® are registered trademarks of Health Level Seven International. Their use here identifies the technical specification, not organizational affiliation or endorsement; no trademark permission or naming approval is asserted.
 
 Author: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522)
