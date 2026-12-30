@@ -164,3 +164,25 @@ test_that("gzip and ordered file identities are supported", {
   expect_equal(x$manifest$rows, 4)
   expect_length(x$manifest$source_sha256, 2)
 })
+
+test_that("files are read as UTF-8 in any locale", {
+  f <- local_test_file(enc2utf8('{"resourceType":"Patient","id":"p","name":[{"family":"\u5c71\u7530"}]}'))
+  old <- Sys.getlocale("LC_CTYPE")
+  on.exit({ suppressWarnings(Sys.setlocale("LC_CTYPE", old)); unlink(f) })
+  suppressWarnings(Sys.setlocale("LC_CTYPE", "C"))
+  expect_equal(fhiretl:::.preflight(f, 10), 1)
+})
+
+test_that("a different time zone is a different run", {
+  con <- test_connection()
+  old <- Sys.getenv("TZ", unset = NA)
+  on.exit({ DBI::dbDisconnect(con); if (is.na(old)) Sys.unsetenv("TZ") else Sys.setenv(TZ = old) })
+  v <- fixture("patients-view.json")
+  Sys.setenv(TZ = "Asia/Kathmandu")
+  a <- etl_run(fixture("patients.ndjson"), v, con, "patients")
+  expect_identical(etl_run(fixture("patients.ndjson"), v, con, "patients")$status, "unchanged")
+  Sys.setenv(TZ = "America/Los_Angeles")
+  b <- etl_run(fixture("patients.ndjson"), v, con, "patients", replace = TRUE)
+  expect_identical(b$status, "committed")
+  expect_false(identical(a$manifest$run_id, b$manifest$run_id))
+})

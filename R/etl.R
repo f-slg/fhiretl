@@ -49,6 +49,14 @@
         "input", "Could not resolve local input files.")
 }
 
+.session_zone <- function() {
+  # Sys.timezone() remembers its first answer, so TZ goes first.
+  zone <- Sys.getenv("TZ")
+  if (nzchar(zone)) return(zone)
+  zone <- Sys.timezone()
+  if (is.null(zone) || is.na(zone)) format(Sys.time(), "%z") else zone
+}
+
 .identities <- function(paths) {
   .safe(vapply(paths, function(p) digest::digest(file = p, algo = "sha256"),
                character(1), USE.NAMES = FALSE),
@@ -64,12 +72,13 @@
   for (i in seq_along(paths)) {
     scan_one <- function(path) {
       source <- if (grepl("\\.gz$", path, ignore.case = TRUE)) {
-        gzfile(path, "rt", encoding = "UTF-8")
-      } else file(path, "rt", encoding = "UTF-8")
+        gzfile(path, "rt")
+      } else file(path, "rt")
       on.exit(close(source), add = TRUE)
       offset <- 0
       repeat {
-        lines <- readLines(source, n = batch_size, warn = FALSE)
+        # Marks UTF-8 without converting, so any session locale works.
+        lines <- readLines(source, n = batch_size, warn = FALSE, encoding = "UTF-8")
         if (!length(lines)) break
         for (j in seq_along(lines)) {
           txt <- lines[[j]]
@@ -231,7 +240,9 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
     format = 1L, files = as.list(hashes), view_sha256 = view_sha,
     resource = v$resource, table = table, fhirviews = engine,
     fhiretl = version, sqlite_adapter = adapter,
-    batch_size = as.integer(batch_size)), auto_unbox = TRUE)
+    batch_size = as.integer(batch_size),
+    # Dates without a zone are compared in the zone of the session.
+    timezone = .session_zone()), auto_unbox = TRUE)
   run_id <- digest::digest(enc2utf8(as.character(identity)),
                            algo = "sha256", serialize = FALSE)
 
