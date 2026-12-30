@@ -3,7 +3,7 @@
 
 library(grid)
 
-rojo   <- "#B00B1C"
+fondo  <- "#0B5D5A"
 dorado <- "#FDBF2D"
 blanco <- "#FFFFFF"
 
@@ -36,7 +36,7 @@ grid.newpage()
 pushViewport(viewport(xscale = c(0, 1040), yscale = c(0, 1200)))
 ang <- pi / 2 + (0:5) * pi / 3
 grid.polygon(520 + 596 * cos(ang), 600 + 596 * sin(ang), default.units = "native", gp = gpar(fill = dorado, col = NA))
-grid.polygon(520 + 566 * cos(ang), 600 + 566 * sin(ang), default.units = "native", gp = gpar(fill = rojo, col = NA))
+grid.polygon(520 + 566 * cos(ang), 600 + 566 * sin(ang), default.units = "native", gp = gpar(fill = fondo, col = NA))
 
 # Ícono: de recursos FHIR a una base de datos
 llaves(265, 760, ancho = 170)
@@ -45,7 +45,7 @@ flecha(540, 760)
 disco <- function(y, color) {
   t <- seq(0, pi, length.out = 60)
   grid.polygon(760 + 125 * c(cos(t), -cos(t)), y + c(34 + 36 * sin(t), -34 - 36 * sin(t)),
-               default.units = "native", gp = gpar(fill = color, col = rojo, lwd = 12 * escala))
+               default.units = "native", gp = gpar(fill = color, col = fondo, lwd = 12 * escala))
 }
 disco(672, blanco)
 disco(760, blanco)
