@@ -78,7 +78,9 @@
       offset <- 0
       repeat {
         # Marks UTF-8 without converting, so any session locale works.
-        lines <- readLines(source, n = batch_size, warn = FALSE, encoding = "UTF-8")
+        # Without skipNul, the text after a NUL byte is dropped in silence.
+        lines <- readLines(source, n = batch_size, warn = FALSE, encoding = "UTF-8",
+                           skipNul = TRUE)
         if (!length(lines)) break
         for (j in seq_along(lines)) {
           txt <- lines[[j]]
@@ -87,7 +89,8 @@
                        line = offset + j, file_index = i)
           }
           if (!nzchar(trimws(txt))) next
-          resource <- tryCatch(jsonlite::fromJSON(txt, simplifyVector = FALSE),
+          # fromJSON() would open a line that is a file path or a URL.
+          resource <- tryCatch(jsonlite::parse_json(txt),
                                error = function(e) NULL)
           kind <- if (is.list(resource)) resource[["resourceType"]] else NULL
           if (!startsWith(trimws(txt), "{") ||
@@ -174,7 +177,7 @@
   if (nrow(x) != 1L || !isTRUE(x$format[[1L]] == 1L)) {
     .abort_etl("checkpoint", "Checkpoint has an incompatible format.")
   }
-  m <- jsonlite::fromJSON(x$manifest_json[[1L]], simplifyVector = TRUE)
+  m <- jsonlite::parse_json(x$manifest_json[[1L]], simplifyVector = TRUE)
   if (!is.list(m) || !identical(m$run_id, x$run_id[[1L]]) ||
       !identical(m$table, table) || !is.numeric(m$rows) ||
       length(m$rows) != 1L || is.na(m$rows) || !is.finite(m$rows) ||
@@ -188,11 +191,51 @@
   DBI::dbGetQuery(con, paste0("SELECT COUNT(*) AS n FROM ", .quote(con, name)))$n[[1L]]
 }
 
+# SHA-256 of the stored rows in storage order, read in blocks. Each value keeps
+# its SQLite type, so NULL, "" and 1 / '1' differ. Text goes as hex and reals as
+# their 8 bytes: SQLite prints reals differently from one version to another.
+.content_sha <- function(con, name, sql_types) {
+  exprs <- unlist(lapply(names(sql_types), function(column) {
+    x <- .quote(con, column)
+    c(paste0("CASE typeof(", x, ") WHEN 'null' THEN 'N' WHEN 'integer' THEN 'I' || ", x,
+             " WHEN 'real' THEN 'R' WHEN 'text' THEN 'T' || hex(CAST(", x, " AS BLOB))",
+             " ELSE 'B' || hex(", x, ") END"),
+      # A TEXT column never stores a real.
+      if (sql_types[[column]] != "TEXT") {
+        paste0("CASE typeof(", x, ") WHEN 'real' THEN ", x, " ELSE 0.0 END")
+      })
+  }))
+  # NOT INDEXED keeps the scan in rowid order whatever indexes were added.
+  rows <- DBI::dbSendQuery(con, paste0(
+    "SELECT ", paste0(exprs, " AS c", seq_along(exprs), collapse = ", "),
+    " FROM ", .quote(con, name), " NOT INDEXED"))
+  on.exit(DBI::dbClearResult(rows))
+  sha <- digest::digest(paste(names(sql_types), collapse = "\n"),
+                        algo = "sha256", serialize = FALSE)
+  repeat {
+    # The block size is part of the hash: do not change it.
+    block <- DBI::dbFetch(rows, n = 1000L)
+    if (!nrow(block)) return(sha)
+    for (x in block) {
+      bytes <- if (is.double(x)) writeBin(x, raw(), endian = "little") else
+        charToRaw(paste(x, collapse = "\n"))
+      sha <- digest::digest(c(charToRaw(sha), bytes), algo = "sha256", serialize = FALSE)
+    }
+  }
+}
+
 .assert_active <- function(con, table, m) {
   if (!.exists(con, table) ||
       !identical(DBI::dbListFields(con, table), unname(m$columns)) ||
       !isTRUE(as.numeric(.row_count(con, table)) == m$rows)) {
     .abort_etl("checkpoint", "Managed table is missing or does not match its checkpoint; refusing automatic repair.")
+  }
+}
+
+.assert_content <- function(con, table, m) {
+  types <- .sql_types(stats::setNames(m$fhir_types, m$columns))
+  if (!identical(.content_sha(con, table, types), m$content_sha256)) {
+    .abort_etl("checkpoint", "Managed table content was changed after it was loaded; refusing to continue.")
   }
 }
 
@@ -257,7 +300,13 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   if (!is.null(previous)) {
     .safe(.assert_active(con, table, previous), "checkpoint",
           "Could not verify the active managed table.")
-    if (identical(previous$run_id, run_id)) {
+    if (!is.null(previous$content_sha256)) {
+      .safe(.assert_content(con, table, previous), "checkpoint",
+            "Could not verify the content of the active managed table.")
+    } else if (!replace) {
+      .abort_etl("checkpoint", "This checkpoint has no content hash, so the table cannot be verified; set replace = TRUE to load it again.")
+    }
+    if (identical(previous$run_id, run_id) && !is.null(previous$content_sha256)) {
       if (!identical(hashes, .identities(paths))) {
         .abort_etl("input", "An input file changed while checking its identity; retry with immutable inputs.")
       }
@@ -315,18 +364,28 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
     .abort_etl("input", "An input file changed during loading; load rolled back.")
   }
 
+  content_sha <- .safe(.content_sha(con, .stage_table, .sql_types(column_types)),
+                       "reconcile", "Could not hash the staged rows.")
+
   manifest <- list(format = 1L, run_id = run_id, table = table,
                    resource = v$resource, source_sha256 = unname(hashes),
                    view_sha256 = view_sha, columns = names(column_types),
                    fhir_types = unname(column_types),
                    batch_size = as.integer(batch_size),
                    resources = as.numeric(totals$recursos),
-                   rows = as.numeric(rows_written), blocks = as.integer(num_blocks),
+                   rows = as.numeric(rows_written),
+                   content_sha256 = content_sha, blocks = as.integer(num_blocks),
                    fhirviews_version = engine, fhiretl_version = version,
                    sqlite_adapter_version = adapter,
                    committed_at_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
+  legacy <- .safe(DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")[[1L]],
+                  "publish", "Could not read a connection setting.")
+  on.exit(try(DBI::dbExecute(con, paste("PRAGMA legacy_alter_table =", legacy)),
+              silent = TRUE), add = TRUE)
   # Publish data and checkpoint atomically. SQLite DDL is transactional.
   .safe({
+    # Otherwise RENAME fails while a user's SQL view names the dropped table.
+    DBI::dbExecute(con, "PRAGMA legacy_alter_table = ON")
     if (!is.null(previous)) DBI::dbRemoveTable(con, table)
     DBI::dbExecute(con, paste("ALTER TABLE", .quote(con, .stage_table),
                               "RENAME TO", .quote(con, table)))

@@ -21,6 +21,18 @@ replacement rather than incremental resource upsert.
 \details{
 File content hashes are computed before and after evaluation; input files
 should be immutable during the call. Partial FHIR dates remain strings.
+
+On every run the stored rows of a managed table are read again, in blocks, and
+compared with the SHA-256 in its checkpoint (\code{content_sha256}). Values,
+SQLite types, duplicates and row order count. If the rows were changed after
+the load, the run stops, even with \code{replace = TRUE}. To discard such a
+table, drop it, delete its row from \code{_fhiretl_state} and load it again. The
+hash detects accidental changes, not someone who also edits the checkpoint.
+
+Checkpoints written before this hash existed cannot be verified: the run stops
+until \code{replace = TRUE} is used once, which loads the files again.
+Replacement drops the indexes and triggers of the old table.
+
 Collections are rejected rather than flattened implicitly. Decimal output
 uses SQLite REAL and does not retain arbitrary exact decimal precision.
 This is a development implementation, not FHIR profile validation or a

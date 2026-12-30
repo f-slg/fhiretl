@@ -186,3 +186,116 @@ test_that("a different time zone is a different run", {
   expect_identical(b$status, "committed")
   expect_false(identical(a$manifest$run_id, b$manifest$run_id))
 })
+
+test_that("rows changed after the load are detected", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  f <- fixture("patients.ndjson"); v <- fixture("patients-view.json")
+  x <- etl_run(f, v, con, "patients")
+  expect_match(x$manifest$content_sha256, "^[a-f0-9]{64}$")
+  expect_identical(etl_checkpoint(con, "patients")$content_sha256, x$manifest$content_sha256)
+  DBI::dbExecute(con, "UPDATE patients SET gender = 'other' WHERE gender = 'male'")
+  expect_error(etl_run(f, v, con, "patients"), "content was changed")
+  expect_error(etl_run(f, v, con, "patients", replace = TRUE), "content was changed")
+  DBI::dbExecute(con, "UPDATE patients SET gender = 'male' WHERE gender = 'other'")
+  # An index over every column must not change the reading order.
+  DBI::dbExecute(con, "CREATE INDEX i ON patients (gender, birth_date, active, id)")
+  expect_identical(etl_run(f, v, con, "patients")$status, "unchanged")
+  # The documented way out after a change.
+  DBI::dbExecute(con, "DROP TABLE patients")
+  DBI::dbExecute(con, "DELETE FROM _fhiretl_state WHERE target = 'patients'")
+  expect_identical(etl_run(f, v, con, "patients")$status, "committed")
+})
+
+test_that("the content hash separates types, empty values, duplicates and limits", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  types <- c(a = "TEXT", b = "INTEGER", c = "REAL")
+  sha <- function(...) {
+    DBI::dbExecute(con, "DROP TABLE IF EXISTS t")
+    DBI::dbExecute(con, "CREATE TABLE t (a TEXT, b INTEGER, c REAL)")
+    for (row in c(...)) DBI::dbExecute(con, paste("INSERT INTO t VALUES", row))
+    fhiretl:::.content_sha(con, "t", types)
+  }
+  rows <- list(
+    character(), "(NULL, NULL, NULL)", "('', NULL, NULL)", "('N', NULL, NULL)",
+    "('1', NULL, NULL)", "(x'31', NULL, NULL)", "(NULL, 1, NULL)", "(NULL, 'x', NULL)",
+    "(NULL, x'31', NULL)", "(NULL, 1.5, NULL)", "(NULL, 2.5, NULL)", "(NULL, NULL, 0)",
+    "(NULL, NULL, 0.1)", "(NULL, NULL, 0.10000000000000002)", "(NULL, 9007199254740992, NULL)",
+    "(NULL, 9007199254740993, NULL)", "('x' || char(10) || 'y', NULL, NULL)",
+    "('x' || char(0) || 'y', NULL, NULL)", "('x' || char(0) || 'z', NULL, NULL)",
+    c("('x', NULL, NULL)", "('y', NULL, NULL)"), c("('x', NULL, NULL)", "('x', NULL, NULL)"),
+    "('x', NULL, NULL)", c("('a', NULL, NULL)", "(NULL, 1, NULL)"),
+    c("('a', 1, NULL)", "(NULL, NULL, NULL)"))
+  hashes <- vapply(rows, sha, character(1))
+  expect_identical(anyDuplicated(hashes), 0L)
+  expect_identical(vapply(rows, sha, character(1)), hashes)
+  # Fixed, so that a new version cannot invalidate stored checkpoints unnoticed.
+  expect_identical(sha("('\u00e1', 1, 0.1)"),
+                   "e173a4900920b6e0e035b66a41af895355e8a5e71f3e76aae28bbd186743321c")
+})
+
+test_that("a change beyond the first block of rows changes the hash", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbWriteTable(con, "t", data.frame(a = c(rep(NA, 1500), "x", rep("y", 999))))
+  before <- fhiretl:::.content_sha(con, "t", c(a = "TEXT"))
+  DBI::dbExecute(con, "UPDATE t SET a = 'z' WHERE rowid = 2500")
+  expect_false(identical(fhiretl:::.content_sha(con, "t", c(a = "TEXT")), before))
+})
+
+test_that("a checkpoint without a content hash is reloaded only with permission", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  f <- fixture("patients.ndjson"); v <- fixture("patients-view.json")
+  x <- etl_run(f, v, con, "patients")
+  DBI::dbExecute(con, "UPDATE _fhiretl_state SET manifest_json = replace(manifest_json, 'content_sha256', 'old')")
+  DBI::dbExecute(con, "UPDATE patients SET gender = 'other'")
+  expect_identical(etl_checkpoint(con, "patients")$run_id, x$manifest$run_id)
+  expect_error(etl_run(f, v, con, "patients"), "no content hash")
+  y <- etl_run(f, v, con, "patients", replace = TRUE)
+  expect_identical(y$status, "committed")
+  expect_identical(y$manifest$content_sha256, x$manifest$content_sha256)
+  expect_identical(etl_run(f, v, con, "patients")$status, "unchanged")
+})
+
+test_that("a table used by an SQL view can be replaced", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  v <- fixture("patients-view.json")
+  etl_run(fixture("patients.ndjson"), v, con, "patients")
+  DBI::dbExecute(con, "CREATE VIEW ids AS SELECT id FROM patients")
+  new <- local_test_file(one_patient)
+  on.exit(unlink(new), add = TRUE)
+  expect_identical(etl_run(new, v, con, "patients", replace = TRUE)$status, "committed")
+  expect_identical(DBI::dbReadTable(con, "ids")$id, "test-p")
+  expect_equal(DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")[[1]], 0)
+})
+
+test_that("a line or manifest that names a file or URL is not opened", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  f <- fixture("patients.ndjson"); v <- fixture("patients-view.json")
+  etl_run(f, v, con, "patients")
+  # A manifest kept in a file would be accepted if the path were followed.
+  path <- local_test_file(DBI::dbGetQuery(con, "SELECT manifest_json FROM _fhiretl_state")[[1]])
+  # Nothing listens on this port: an attempt to connect gives another message.
+  url <- local_test_file("http://127.0.0.1:1/x.json")
+  on.exit(unlink(c(path, url)), add = TRUE)
+  DBI::dbExecute(con, "UPDATE _fhiretl_state SET manifest_json = ?", params = list(path))
+  expect_error(etl_checkpoint(con, "patients"), class = "fhiretl_error")
+  expect_error(etl_run(url, v, con, "other"), "must be a JSON FHIR resource")
+})
+
+test_that("data after a NUL byte is not dropped in silence", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  f <- tempfile(fileext = ".ndjson")
+  on.exit(unlink(f), add = TRUE)
+  p <- charToRaw(one_patient)
+  for (bytes in list(c(p, as.raw(0), p), c(as.raw(0), p), c(p[1:40], as.raw(0), p[-(1:40)]))) {
+    writeBin(c(bytes, as.raw(10)), f)
+    expect_error(etl_run(f, fixture("patients-view.json"), con, "patients"),
+                 class = "fhiretl_error")
+  }
+})
