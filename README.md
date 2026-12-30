@@ -1,4 +1,4 @@
-# fhiretl
+# fhiretl <img src="man/figures/logo.png" align="right" height="120" alt="fhiretl hexagonal logo" />
 
 **Transactional HL7® FHIR® analytics and bounded offline construction pipelines for R.**
 

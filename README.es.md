@@ -1,4 +1,4 @@
-# fhiretl
+# fhiretl <img src="man/figures/logo.png" align="right" height="120" alt="Logotipo hexagonal de fhiretl" />
 
 **Flujos HL7® FHIR® transaccionales y reproducibles en R: extracción acotada, construcción local y analítica.**
 
