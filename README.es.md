@@ -1,189 +1,1008 @@
 # fhiretl <img src="man/figures/logo.png" align="right" height="120" alt="Logotipo hexagonal de fhiretl" />
 
-**Flujos HL7® FHIR® transaccionales y reproducibles en R: extracción acotada, construcción local y analítica.**
+**Carga archivos HL7® FHIR® R4 en tablas SQLite desde R: todo o nada, sin duplicar filas al repetir y con un registro de lo que se cargó.**
 
-[English](README.md) · [Hoja de ruta](ROADMAP.md) · [Seguridad](SECURITY.md) · [Licencia MIT](LICENSE.md) · [Matriz de capacidades de los seis paquetes](https://github.com/f-slg/fhiretl/blob/acf89d0b50701b246f55e9006196b5647bbcca2d/docs/SIX-PACKAGE-CAPABILITY-MATRIX.md)
+[English](README.md) · [Evidencia técnica](docs/EVIDENCIA.md) · [Hoja de ruta](ROADMAP.md) · [Seguridad](SECURITY.md) · [Novedades](NEWS.md) · [Licencia MIT](LICENSE.md)
 
-> **Esta rama de desarrollo usa 0.0.0.9000.** Carga en SQLite una
-> copia completa de archivos NDJSON locales. El candidato histórico **0.2.0**
-> y los adaptadores experimentales descritos más abajo corresponden a otras
-> revisiones. Comprueba el commit antes de depender de una función.
+> **Versión de desarrollo 0.0.0.9000. No está en CRAN.** Probada solo con
+> datos ficticios. No la uses con datos reales de pacientes ni en producción
+> clínica. Este documento describe el código de esta misma revisión, que
+> exporta dos funciones: `etl_run()` y `etl_checkpoint()`.
 
-## Probar una carga local
+## Índice
 
-Con DBI, RSQLite y fhirviews instalados, este ejemplo carga tres pacientes
-sintéticos en una base en memoria. Repetir la operación conserva las filas
-y el punto de control.
+- [Qué problema resuelve](#qué-problema-resuelve)
+- [Conceptos mínimos](#conceptos-mínimos)
+- [Instalación](#instalación)
+- [Primeros pasos](#primeros-pasos)
+- [Recorrido completo](#recorrido-completo)
+- [Puntos de control](#puntos-de-control)
+- [Sustituir una tabla con replace = TRUE](#sustituir-una-tabla-con-replace--true)
+- [Si una carga falla a mitad](#si-una-carga-falla-a-mitad)
+- [Migrar desde cargas anteriores](#migrar-desde-cargas-anteriores)
+- [Referencia de funciones](#referencia-de-funciones)
+- [Cómo funciona y lugar en la familia](#cómo-funciona-y-lugar-en-la-familia)
+- [Formatos de entrada y salida](#formatos-de-entrada-y-salida)
+- [Errores frecuentes](#errores-frecuentes)
+- [Preguntas frecuentes](#preguntas-frecuentes)
+- [Seguridad y privacidad](#seguridad-y-privacidad)
+- [Límites conocidos](#límites-conocidos)
+- [Estado, versiones y evidencia](#estado-versiones-y-evidencia)
+- [Desarrollo y contribuciones](#desarrollo-y-contribuciones)
+- [Cómo citar](#cómo-citar)
+- [Licencia y marcas](#licencia-y-marcas)
+
+## Qué problema resuelve
+
+Imagina que cada lunes recibes un archivo con los pacientes de un laboratorio.
+Quieres tenerlo en una tabla para consultarlo con SQL. Parece fácil, hasta que:
+
+- alguien carga dos veces el mismo archivo y las filas se duplican;
+- el archivo llega cortado y la tabla queda a medias;
+- una persona corrige una celda a mano y nadie se entera;
+- meses después nadie sabe de qué archivo salió la tabla.
+
+`fhiretl` se ocupa de esos cuatro casos:
+
+| Situación | Qué hace `fhiretl` |
+|---|---|
+| Repites la misma carga | Responde `unchanged` y no toca las filas |
+| El archivo tiene una línea inválida | Se detiene y conserva la tabla anterior |
+| Alguien cambió la tabla a mano | Lo detecta y se niega a continuar |
+| Quieres saber de dónde salió | Guarda huellas del archivo, la vista y el contenido |
+
+**Úsalo cuando** tengas archivos NDJSON completos en tu equipo, quieras una
+tabla SQLite por tipo de recurso y te baste con sustituir la tabla entera en
+cada actualización.
+
+**No lo uses cuando** necesites añadir solo los cambios, escribir en otra base
+que no sea SQLite, leer directamente de un servidor FHIR, validar perfiles
+clínicos o trabajar con datos reales de pacientes.
+
+## Conceptos mínimos
+
+| Término | Qué significa aquí |
+|---|---|
+| **FHIR R4** | Estándar de HL7 para intercambiar datos de salud. R4 es la versión 4.0.1. |
+| **Recurso** | Una ficha FHIR en JSON: un `Patient`, una `Observation`, etc. |
+| **NDJSON** | Archivo de texto con un recurso JSON por línea. |
+| **Referencia** | Enlace de un recurso a otro, como `"Patient/p1"`. |
+| **ViewDefinition** | Receta en JSON que dice qué columnas sacar de cada recurso. Viene de la especificación [SQL on FHIR](https://sql-on-fhir.org/). |
+| **FHIRPath** | Lenguaje de las rutas de esa receta, por ejemplo `birthDate`. |
+| **ETL** | Extraer, transformar y cargar datos. |
+| **Transacción** | Grupo de cambios que se guarda entero o no se guarda. |
+| **Tabla gestionada** | Tabla creada por `etl_run()`, con su punto de control. |
+| **Punto de control** | Ficha de la última carga confirmada de una tabla. |
+| **SHA-256** | Huella de un contenido. Si cambia un byte, cambia la huella. |
+| **Clave foránea** | Regla de SQL por la que una tabla depende de las filas de otra. |
+
+## Instalación
+
+Necesitas **R 4.1.0 o posterior**. El paquete no contiene código compilado,
+pero sí lo tienen algunas de sus dependencias.
+
+| Paquete | Para qué |
+|---|---|
+| `DBI`, `RSQLite` | Conexión y base SQLite. `RSQLite` es una dependencia sugerida, pero `etl_run()` la necesita. |
+| `digest` | Huellas SHA-256 |
+| `jsonlite` | Lectura de JSON |
+| `fhirviews` (0.5.1 o posterior) | Evalúa la ViewDefinition |
+
+`fhirviews` usa `V8` y `httr2`. En Windows y macOS, CRAN suele ofrecer esas
+dependencias ya compiladas. En Linux pueden hacer falta bibliotecas del
+sistema; en Debian y Ubuntu suelen ser `libnode-dev`, `libcurl4-openssl-dev` y
+`libssl-dev`. Si falta alguna, el mensaje de instalación indica cuál.
+
+Instala estas revisiones exactas. La de `fhirviews` es de desarrollo e incluye la
+corrección del [fallo que devolvía los datos originales](https://github.com/f-slg/fhirviews/pull/54)
+de recursos modificados:
+
+<!-- no-run -->
+```r
+install.packages(c("remotes", "DBI", "RSQLite", "digest", "jsonlite"))
+
+remotes::install_github("f-slg/fhirviews",
+                        ref = "016e58e76aefceccc8623648dcc5727f81ed4320")
+remotes::install_github("f-slg/fhiretl",
+                        ref = "499b11e233c09a21c13efea2b0cfe63a7caff3c9")
+```
+
+Dos avisos sobre versiones:
+
+- Varias revisiones comparten el número 0.0.0.9000. Las anteriores
+  al 31 de diciembre de 2026 no tienen `server`, ni la comprobación del
+  contenido, ni la protección de claves foráneas. Para repetir un trabajo,
+  instala siempre con `ref`.
+- También funciona con `fhirviews` 0.5.1 de CRAN, pero sin el argumento
+  `server` y sin aviso cuando las referencias mezclan varios servidores.
+
+Comprueba que quedó bien:
 
 ```r
 library(fhiretl)
-local({
-  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-  on.exit(DBI::dbDisconnect(con))
-  f <- system.file("extdata", "patients.ndjson", package = "fhiretl", mustWork = TRUE)
-  v <- system.file("extdata", "patients-view.json", package = "fhiretl", mustWork = TRUE)
-  first <- etl_run(f, v, con, "patients")
-  again <- etl_run(f, v, con, "patients")
-  checkpoint <- etl_checkpoint(con, "patients")
-  stopifnot(first$status == "committed", again$status == "unchanged",
-            checkpoint$rows == 3L, checkpoint$input_policy == "ndjson-v2",
-            identical(first$manifest$run_id, again$manifest$run_id))
-})
+"server" %in% names(formals(etl_run))
+#> [1] TRUE
+"servidor" %in% names(formals(fhirviews::vista_ejecutar_lotes))
+#> [1] TRUE
 ```
 
-Antes de migrar una carga anterior, revisa los archivos de origen,
-las tablas dependientes y los índices. La política de entrada `ndjson-v2`
-exige indicar `replace = TRUE` una vez para renovar un punto de control
-anterior. Una clave foránea hacia la tabla impide sustituirla. Un cambio
-de columnas que invalide una vista SQL revierte la operación. Tras una
-sustitución correcta, vuelve a crear los índices y disparadores que necesites.
+El primer `TRUE` confirma que tienes esta revisión de `fhiretl` o una
+posterior. El segundo indica que tu `fhirviews` admite `server`. Si el segundo
+es `FALSE`, puedes usar el paquete sin ese argumento.
 
-Para extraer claves de referencia, usa `server` en `etl_run()` con una
-versión de fhirviews que admita ese argumento. Procesa cada origen por
-separado. Las referencias a otros servidores devuelven claves ausentes y
-un aviso. El punto de control guarda una huella del origen indicado y otra
-del evaluador JavaScript cuando está disponible. Consulta los límites y
-requisitos en `?etl_run`.
+## Primeros pasos
 
-## Mapa de evidencia actual (26 de diciembre de 2026)
+El paquete trae tres pacientes ficticios y una vista. Este ejemplo los carga
+en una base en memoria, que desaparece al cerrar la conexión.
 
-La [matriz de los seis paquetes](https://github.com/f-slg/fhiretl/blob/acf89d0b50701b246f55e9006196b5647bbcca2d/docs/SIX-PACKAGE-CAPABILITY-MATRIX.md) distingue main, archivos ordinarios preparados y pruebas de desarrollo. La propuesta ordinaria **0.2.0** permanece en `c64693403fb1b0ef24b8477452f0848738b9a37e`, verificada con los cinco paquetes congelados. El candidato de desarrollo de ETL usado por la integración estricta más reciente es `1fc072e74ddd7363a2f4541864dc68d8540ebb32` (0.2.0.9001), **no** el archivo preparado ni main. La [integración de seis paquetes renombrados 52031657764](https://github.com/f-slg/fhirstack/actions/runs/52031657764) comprobó candidatos exactos y dos pistas independientes de fhircdm.
+```r
+library(fhiretl)
 
-- **R4 amplio:** [CI estricto 52026692069](https://github.com/f-slg/fhirstack/actions/runs/52026692069) ejecutó 147 ejemplos/recursos sintéticos de los 143 tipos R4 ordinarios, con 143 tablas SQLite gestionadas separadas, identidad, hashes de origen/contenido tipado y repetición sin cambios. Rechazó claves duplicadas y UTF-8 inválido en reemplazo preservando tabla/checkpoint anteriores. Bundle, Binary y Parameters son tres tipos concretos especiales, con rutas explícitas distintas; Resource/DomainResource son abstractos. No es validación de cada campo/perfil clínico ni de un grafo colectivamente cerrado. [Informe exacto](https://github.com/f-slg/fhirstack/blob/6f762fa297a314dd4c7980f1db2128401cf86b5e/benchmarks/R4-STRICT-ETL-OBSERVED.md).
-- **Versiones exactas:** cabeza real PR49 de fhirviews `672ada20e29a878cd34ea05a5efcc4d6674c1f09` y descendiente estricto `8c5f4805699398f66080965fe4de7cf87510d8de` son 0.6.0.9000 (0.7.0 planificada, no publicada). Ambos tienen evidencia de construcción acotada de los 143; solo el segundo exporta el lector estricto exigido por la integración revisada. [Comparación de dos pistas](https://github.com/f-slg/fhirstack/actions/runs/52025738599).
-- **Fuentes:** ocho configuraciones probadas de previsualización de base de datos, no 32 motores. El candidato anterior `b07a3085ea22d09f749ba41f4b1524056eaba839` reconfirmó PostgreSQL/MySQL/Mongo [52002562398](https://github.com/f-slg/fhiretl/actions/runs/52002562398), MariaDB/ClickHouse/H2 [52003372264](https://github.com/f-slg/fhiretl/actions/runs/52003372264), SQLite/DuckDB [51998971375](https://github.com/f-slg/fhiretl/actions/runs/51998971375), en ámbitos específicos. Registro posterior: ocho rutas DB, dos formatos de archivo, una ruta analítica NDJSON, 21 planificadas. Oracle/SQL Server no verificados. Firebird permanece experimental fuera del registro probado.
-- **Ciclo de vida acotado:** [52011104569](https://github.com/f-slg/fhiretl/actions/runs/52011104569), desarrollo `578397be5cc9244f49a06e347573ab5b06a74740`, 40 eventos sintéticos/20 identidades, repetición, 11 cuarentenas, rollback y pérdida simulada de acuse (resultado desconocido, sin reintento automático). No es CDC persistente, almacén clínico durable ni recuperación ante fallos; `etl_run` ordinario sigue siendo snapshot completo con transacción atómica por tabla, no entre tablas ni distribuida.
-- **Antes de producción:** validadores independientes, evaluación de perfiles/terminologías, despliegue autorizado, licencias/marcas, privacidad y resiliencia requieren revisión adicional. Sin nuevos envíos a CRAN ni certificación clínica.
+archivo <- system.file("extdata", "patients.ndjson", package = "fhiretl")
+vista   <- system.file("extdata", "patients-view.json", package = "fhiretl")
+con     <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
 
-## Arquitectura de la familia
+primera <- etl_run(archivo, vista, con, "patients")
+primera$status
+#> [1] "committed"
 
-| Paquete | Función |
+DBI::dbReadTable(con, "patients")
+#>              id active gender birth_date
+#> 1 synthetic-001      1 female       1981
+#> 2 synthetic-002      0   male    1990-07
+#> 3 synthetic-003      1   <NA>       <NA>
+```
+
+Fíjate en tres detalles. `active` pasó a `1` y `0`, porque SQLite guarda así
+los valores lógicos. Las fechas incompletas (`1981`, `1990-07`) siguen como
+texto, sin inventar el día. Lo que falta en el recurso queda como `NA`.
+
+Repite la carga. Nada cambia:
+
+```r
+segunda <- etl_run(archivo, vista, con, "patients")
+segunda$status
+#> [1] "unchanged"
+nrow(DBI::dbReadTable(con, "patients"))
+#> [1] 3
+DBI::dbDisconnect(con)
+```
+
+## Recorrido completo
+
+Un laboratorio ficticio entrega dos archivos: pacientes y resultados de
+glucosa. Vas a cargarlos en una base en disco, unirlos con SQL y recibir una
+segunda entrega. Los bloques de aquí en adelante se ejecutan en orden, en la
+misma sesión de R.
+
+### 1. Prepara los archivos
+
+En la práctica ya los tendrías. Aquí los escribimos en una carpeta temporal.
+
+```r
+carpeta <- file.path(tempdir(), "demo-fhiretl")
+dir.create(carpeta)
+
+f_pacientes <- file.path(carpeta, "pacientes.ndjson")
+writeLines(c(
+  '{"resourceType":"Patient","id":"p1","gender":"female","birthDate":"1984-03-02"}',
+  '{"resourceType":"Patient","id":"p2","gender":"male","birthDate":"1990-07"}'
+), f_pacientes)
+
+f_glucosa <- file.path(carpeta, "glucosa-semana1.ndjson")
+writeLines(c(
+  '{"resourceType":"Observation","id":"o1","status":"final","subject":{"reference":"Patient/p1"},"effectiveDateTime":"2026-01-05","valueQuantity":{"value":92.5,"unit":"mg/dL"}}',
+  '{"resourceType":"Observation","id":"o2","status":"final","subject":{"reference":"Patient/p2"},"effectiveDateTime":"2026-01-06","valueQuantity":{"value":131,"unit":"mg/dL"}}'
+), f_glucosa)
+```
+
+### 2. Describe las columnas que quieres
+
+Una vista puede ser un archivo JSON, un texto JSON o una lista de R. Cada
+columna necesita `name`, `path` y `type`. La función `columna()` solo evita
+repetir código.
+
+```r
+columna <- function(name, path, type) list(name = name, path = path, type = type)
+
+v_pacientes <- list(
+  resourceType = "ViewDefinition", status = "active", resource = "Patient",
+  select = list(list(column = list(
+    columna("id", "getResourceKey()", "id"),
+    columna("gender", "gender", "code"),
+    columna("birth_date", "birthDate", "date")
+  )))
+)
+
+v_glucosa <- list(
+  resourceType = "ViewDefinition", status = "active", resource = "Observation",
+  select = list(list(column = list(
+    columna("id", "getResourceKey()", "id"),
+    columna("patient_id", "subject.getReferenceKey(Patient)", "id"),
+    columna("date", "effective.ofType(dateTime)", "dateTime"),
+    columna("value", "value.ofType(Quantity).value", "decimal"),
+    columna("unit", "value.ofType(Quantity).unit", "string")
+  )))
+)
+```
+
+`getResourceKey()` da la clave del propio recurso. `getReferenceKey(Patient)`
+da la clave del paciente al que apunta. Con esas dos columnas puedes unir las
+tablas.
+
+### 3. Carga las dos tablas
+
+```r
+base <- file.path(carpeta, "laboratorio.sqlite")
+con <- DBI::dbConnect(RSQLite::SQLite(), base)
+
+etl_run(f_pacientes, v_pacientes, con, "patients")$status
+#> [1] "committed"
+carga1 <- etl_run(f_glucosa, v_glucosa, con, "glucose")
+carga1$status
+#> [1] "committed"
+carga1$manifest$rows
+#> [1] 2
+```
+
+Cada llamada es una transacción independiente. Si la segunda falla, la primera
+ya quedó guardada.
+
+### 4. Consulta con SQL
+
+```r
+DBI::dbGetQuery(con, "
+  SELECT p.id, p.gender, g.date, g.value, g.unit
+  FROM patients p JOIN glucose g ON g.patient_id = p.id
+  ORDER BY g.date")
+#>   id gender       date value  unit
+#> 1 p1 female 2026-01-05  92.5 mg/dL
+#> 2 p2   male 2026-01-06 131.0 mg/dL
+```
+
+### 5. Llega la segunda entrega
+
+Cada entrega debe ser **completa**. `etl_run()` sustituye la tabla; no añade
+filas. Aquí el segundo archivo contiene solo lo nuevo, así que le pasamos los
+dos archivos juntos.
+
+```r
+f_glucosa2 <- file.path(carpeta, "glucosa-semana2.ndjson")
+writeLines(
+  '{"resourceType":"Observation","id":"o3","status":"final","subject":{"reference":"Patient/p1"},"effectiveDateTime":"2026-01-12","valueQuantity":{"value":98,"unit":"mg/dL"}}',
+  f_glucosa2)
+
+mostrar_error <- function(expr) {
+  tryCatch({ expr; invisible(NULL) }, fhiretl_error = function(e) {
+    cat("fase:   ", e$phase, "\nmensaje:", conditionMessage(e), "\n")
+  })
+}
+
+mostrar_error(etl_run(c(f_glucosa, f_glucosa2), v_glucosa, con, "glucose"))
+#> fase:    checkpoint
+#> mensaje: A different managed snapshot exists; set replace = TRUE to replace it atomically.
+```
+
+El paquete no sustituye nada sin permiso. Dáselo:
+
+```r
+carga2 <- etl_run(c(f_glucosa, f_glucosa2), v_glucosa, con, "glucose",
+                  replace = TRUE)
+carga2$status
+#> [1] "committed"
+DBI::dbGetQuery(con, "SELECT patient_id, date, value FROM glucose ORDER BY date")
+#>   patient_id       date value
+#> 1         p1 2026-01-05  92.5
+#> 2         p2 2026-01-06 131.0
+#> 3         p1 2026-01-12  98.0
+```
+
+Si hubieras pasado solo `f_glucosa2`, la tabla tendría una única fila.
+
+### 6. Revisa de dónde salió la tabla
+
+```r
+ficha <- etl_checkpoint(con, "glucose")
+ficha$resources
+#> [1] 3
+ficha$rows
+#> [1] 3
+length(ficha$source_sha256)
+#> [1] 2
+ficha$columns
+#> [1] "id"         "patient_id" "date"       "value"      "unit"
+```
+
+## Puntos de control
+
+Al terminar una carga, `etl_run()` guarda una ficha en la tabla
+`_fhiretl_state` de la misma base. Hay una por tabla gestionada y describe solo
+la **última** carga confirmada; no es un historial. Los datos y su ficha se
+guardan en la misma transacción.
+
+### Qué ocurre en cada llamada
+
+1. Se calculan las huellas de los archivos y de la vista.
+2. Con ellas y con los datos de la tabla siguiente se forma el `run_id`.
+3. Si ya hay una ficha, se comprueba que la tabla conserve sus columnas,
+   tipos, número de filas y contenido.
+4. Si el `run_id` coincide, devuelve `unchanged`. Si difiere, exige
+   `replace = TRUE`.
+
+### Qué cambia el `run_id`
+
+| Cambio | ¿Pide `replace = TRUE`? |
 |---|---|
-| [fhircore](https://github.com/f-slg/fhircore) | Metadatos exactos de modelos, identidad, referencias y registro de pérdidas |
-| [fhirbuild](https://github.com/f-slg/fhirbuild) | Construcción explícita de recursos y grafos locales |
-| [fhirviews](https://github.com/f-slg/fhirviews) | FHIRPath, vistas SQL on FHIR y cliente FHIR |
-| **fhiretl** | Lecturas acotadas, previsualización, análisis transaccional, procedencia y reconciliación |
-| [fhirstack](https://github.com/f-slg/fhirstack) | Verificación explícita de versiones e integración sintética |
-| [fhircdm](https://github.com/f-slg/fhircdm) | Vistas previas experimentales FHIR→CDM independientes (OMOP; subconjunto PCORnet separado), fuera de los cinco archivos congelados |
+| El contenido o el orden de los archivos | Sí |
+| Comprimir el mismo archivo (`.ndjson.gz`) | Sí: se calcula la huella de los bytes comprimidos |
+| Solo el nombre o la carpeta del archivo | No |
+| La vista | Sí |
+| `batch_size` | Sí |
+| `server` | Sí |
+| La zona horaria de la sesión | Sí |
+| La versión de `fhiretl`, `fhirviews` o `RSQLite` | Sí |
+| El archivo JavaScript de `fhirviews`, aunque la versión sea igual | Sí |
+
+La zona horaria cuenta porque las fechas sin zona se comparan en la de la
+sesión. Para tareas programadas en varios equipos, fija `TZ` y `batch_size`.
+
+```r
+copia <- file.path(carpeta, "otro-nombre.ndjson")
+invisible(file.copy(f_pacientes, copia))
+etl_run(copia, v_pacientes, con, "patients")$status
+#> [1] "unchanged"
+
+mostrar_error(etl_run(f_pacientes, v_pacientes, con, "patients", batch_size = 500))
+#> fase:    checkpoint
+#> mensaje: A different managed snapshot exists; set replace = TRUE to replace it atomically.
+```
+
+### Cambios hechos a mano
+
+La huella `content_sha256` cubre valores, tipos, duplicados y orden de las
+filas. Si alguien edita la tabla, la siguiente llamada se detiene, incluso con
+`replace = TRUE`:
+
+```r
+ejecutar <- function(sql) invisible(DBI::dbExecute(con, sql))
+
+ejecutar("UPDATE patients SET gender = 'other' WHERE id = 'p2'")
+mostrar_error(etl_run(f_pacientes, v_pacientes, con, "patients", replace = TRUE))
+#> fase:    checkpoint
+#> mensaje: Managed table content was changed after it was loaded; refusing to continue.
+```
+
+Es una parada deliberada: quizá ese cambio importe. Decide primero si quieres
+conservarlo. Para descartarlo, borra la tabla y su ficha, y carga de nuevo:
+
+```r
+invisible(DBI::dbWithTransaction(con, {
+  ejecutar("DROP TABLE patients")
+  ejecutar("DELETE FROM _fhiretl_state WHERE target = 'patients'")
+}))
+etl_run(f_pacientes, v_pacientes, con, "patients")$status
+#> [1] "committed"
+```
+
+> **Cuidado con ese `DROP TABLE`.** Lo ejecutas tú, sin la protección de
+> `fhiretl`. Si otra tabla apunta a esta con `ON DELETE CASCADE` y las claves
+> foráneas están activas, SQLite borrará también sus filas. Lee antes la
+> sección siguiente.
+
+La huella detecta cambios accidentales. No detiene a quien edite también la
+ficha. `etl_checkpoint()` solo lee la ficha; no comprueba las filas.
+
+## Sustituir una tabla con replace = TRUE
+
+`replace = TRUE` da permiso para cambiar una carga gestionada por otra. El
+proceso es:
+
+1. Los datos nuevos entran en una tabla provisional, `_fhiretl_stage`.
+2. Se comparan los recuentos y se vuelve a comprobar que los archivos no
+   cambiaron.
+3. Se borra la tabla vieja, la provisional toma su nombre y se renueva la
+   ficha.
+4. Se confirma todo a la vez.
+
+Hasta el paso 4, cualquier fallo deja la tabla anterior como estaba.
+
+`replace = TRUE` **no** autoriza a:
+
+- sobrescribir una tabla que `fhiretl` no creó;
+- sustituir una tabla editada a mano o con el esquema cambiado;
+- sustituir una tabla de la que dependen claves foráneas;
+- dejar inservible una vista SQL que funcionaba.
+
+### Por qué se rechaza una tabla con claves foráneas dependientes
+
+Sustituir implica borrar la tabla vieja. En SQLite, con las claves foráneas
+activas, `DROP TABLE` borra antes todas sus filas. Si otra tabla depende de
+ella con `ON DELETE CASCADE`, sus filas **también se borran**. Este ejemplo usa
+solo SQLite, sin `fhiretl`, para mostrar el peligro:
+
+```r
+prueba <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+sql <- function(...) invisible(DBI::dbExecute(prueba, paste0(...)))
+sql("PRAGMA foreign_keys = ON")
+sql("CREATE TABLE patients (id TEXT PRIMARY KEY)")
+sql("CREATE TABLE samples (code TEXT, patient_id TEXT ",
+    "REFERENCES patients(id) ON DELETE CASCADE)")
+sql("INSERT INTO patients VALUES ('p1'), ('p2')")
+sql("INSERT INTO samples VALUES ('m1', 'p1'), ('m2', 'p2')")
+
+nrow(DBI::dbReadTable(prueba, "samples"))
+#> [1] 2
+sql("DROP TABLE patients")
+nrow(DBI::dbReadTable(prueba, "samples"))
+#> [1] 0
+DBI::dbDisconnect(prueba)
+```
+
+Las dos muestras desaparecieron sin ningún error. Volver a crear `patients` no
+las recupera. Con las claves foráneas inactivas no hay cascada, pero podrían
+quedar muestras apuntando a pacientes que ya no existen. Por eso `fhiretl`
+rechaza la sustitución en ambos casos:
+
+```r
+ejecutar("PRAGMA foreign_keys = ON")
+ejecutar("CREATE UNIQUE INDEX patients_id ON patients(id)")
+ejecutar("CREATE TABLE samples (code TEXT PRIMARY KEY, patient_id TEXT
+          REFERENCES patients(id) ON DELETE CASCADE)")
+ejecutar("INSERT INTO samples VALUES ('m1', 'p1'), ('m2', 'p2')")
+
+f_pacientes2 <- file.path(carpeta, "pacientes2.ndjson")
+writeLines(c(readLines(f_pacientes),
+  '{"resourceType":"Patient","id":"p3","gender":"female","birthDate":"2001"}'),
+  f_pacientes2)
+
+mostrar_error(etl_run(f_pacientes2, v_pacientes, con, "patients", replace = TRUE))
+#> fase:    checkpoint
+#> mensaje: Cannot replace a table referenced by a foreign key.
+nrow(DBI::dbReadTable(con, "samples"))
+#> [1] 2
+```
+
+Repetir la carga idéntica sigue permitido, porque no borra nada.
+
+**La salida:** no pongas claves foráneas hacia una tabla gestionada. Guarda la
+clave como un dato normal y comprueba los enlaces con una consulta. Si ya
+tienes la clave foránea, reconstruye la tabla dependiente sin ella. Haz antes
+una copia de la base y adapta las columnas, claves e índices a tu caso:
+
+```r
+invisible(DBI::dbWithTransaction(con, {
+  ejecutar("CREATE TABLE samples_new (code TEXT PRIMARY KEY, patient_id TEXT)")
+  ejecutar("INSERT INTO samples_new SELECT code, patient_id FROM samples")
+  ejecutar("DROP TABLE samples")
+  ejecutar("ALTER TABLE samples_new RENAME TO samples")
+}))
+```
+
+### Índices, disparadores y vistas
+
+Al sustituir la tabla se pierden sus **índices y disparadores**. Guarda antes
+sus instrucciones y ejecútalas después:
+
+```r
+objetos <- DBI::dbGetQuery(con, "
+  SELECT sql FROM sqlite_master
+  WHERE tbl_name = 'patients' AND type IN ('index', 'trigger')
+    AND sql IS NOT NULL")$sql
+objetos
+#> [1] "CREATE UNIQUE INDEX patients_id ON patients(id)"
+
+etl_run(f_pacientes2, v_pacientes, con, "patients", replace = TRUE)$status
+#> [1] "committed"
+for (instruccion in objetos) ejecutar(instruccion)
+```
+
+Ahora comprueba que cada muestra conserve su paciente. Buscas un cero:
+
+```r
+DBI::dbGetQuery(con, "
+  SELECT count(*) AS sin_paciente
+  FROM samples s LEFT JOIN patients p ON p.id = s.patient_id
+  WHERE p.id IS NULL")
+#>   sin_paciente
+#> 1            0
+nrow(DBI::dbReadTable(con, "samples"))
+#> [1] 2
+```
+
+Las **vistas SQL** se conservan. Si la carga nueva cambia los nombres de las
+columnas y una vista que funcionaba deja de compilar, toda la carga se
+revierte. Solo se comprueba que compile, no que siga significando lo mismo.
+
+## Si una carga falla a mitad
+
+No tienes que limpiar nada. La tabla anterior y su ficha siguen ahí, y la
+tabla provisional desaparece con la transacción.
+
+```r
+f_roto <- file.path(carpeta, "pacientes-roto.ndjson")
+writeLines(c('{"resourceType":"Patient","id":"p9"}',
+             '{"resourceType":"Patient","id":"p10"'), f_roto)
+
+error <- tryCatch(
+  etl_run(f_roto, v_pacientes, con, "patients", replace = TRUE),
+  fhiretl_error = identity)
+conditionMessage(error)
+#> [1] "Each nonblank line must be a JSON FHIR resource object (not a Bundle)."
+c(fase = error$phase, archivo = error$file_index, linea = error$line)
+#>    fase archivo   linea
+#> "input"     "1"     "2"
+
+nrow(DBI::dbReadTable(con, "patients"))
+#> [1] 3
+"_fhiretl_stage" %in% DBI::dbListTables(con)
+#> [1] FALSE
+```
+
+Qué hacer, en orden:
+
+1. **Lee `phase`, `file_index` y `line`.** Te dicen en qué fase, archivo y
+   línea se detuvo. El mensaje nunca copia datos del paciente.
+2. **Corrige la causa** en el origen o vuelve a descargar el archivo.
+3. **Repite la misma llamada.** No hay carga parcial que continuar: siempre
+   empieza desde el principio.
+4. **Si el proceso de R se cerró** o se apagó el equipo, abre de nuevo la base
+   y repite. SQLite deshace la transacción pendiente al abrirla. No borres ni
+   muevas por separado los archivos `-journal` o `-wal` que haya junto a la
+   base: SQLite puede necesitarlos para recuperarla.
+5. **Si no sabes si terminó**, consulta `etl_checkpoint()`. Si repites la
+   llamada y devuelve `unchanged`, la carga anterior se había confirmado.
+
+Para este documento se terminó a la fuerza (`kill -9`) un proceso que
+sustituía una tabla de 3 filas por otra de 60 000. Al reabrir la base estaban
+las 3 filas y su ficha, y la repetición devolvió `unchanged`. Es una sola
+prueba en Linux; no cubre cortes de corriente ni discos dañados.
+
+Una carga de varias tablas son varias transacciones. Si falla la tercera, las
+dos primeras quedan confirmadas. Repite todas: las que no cambiaron
+responderán `unchanged`.
+
+## Migrar desde cargas anteriores
+
+Las bases creadas con revisiones antiguas no guardaban la huella del
+contenido. Sin ella no se puede saber si alguien editó la tabla, así que el
+paquete se detiene y te pide cargarla de nuevo **una vez**.
+
+Antes de empezar:
+
+1. Localiza los archivos de origen. La tabla se vuelve a crear desde ellos.
+   Los cambios hechos a mano **se perderán sin aviso**, porque una ficha
+   antigua no permite detectarlos.
+2. Haz una copia de la base.
+3. Busca claves foráneas hacia la tabla. Si las hay, la migración también se
+   rechaza.
+4. Guarda las instrucciones de índices y disparadores.
+
+Este ejemplo quita la huella de la ficha para **simular** una base antigua. No
+lo hagas con una base que te importe.
+
+```r
+ejecutar("UPDATE _fhiretl_state
+  SET manifest_json = replace(manifest_json, 'content_sha256', 'old_field')
+  WHERE target = 'glucose'")
+archivos <- c(f_glucosa, f_glucosa2)
+mostrar_error(etl_run(archivos, v_glucosa, con, "glucose"))
+#> fase:    checkpoint
+#> mensaje: This checkpoint has no content hash, so the table cannot be verified; set replace = TRUE to load it again.
+```
+
+Copia la base, comprueba que no haya tablas dependientes y migra. Para ver
+sus nombres, cambia `count(*)` por `s.name`:
+
+```r
+respaldo <- DBI::dbConnect(RSQLite::SQLite(), file.path(carpeta, "respaldo.sqlite"))
+RSQLite::sqliteCopyDatabase(con, respaldo)
+DBI::dbDisconnect(respaldo)
+
+DBI::dbGetQuery(con, "
+  SELECT count(*) AS tablas_dependientes
+  FROM sqlite_master AS s JOIN pragma_foreign_key_list(s.name) AS fk
+  WHERE s.type = 'table'
+    AND lower(fk.\"table\") IN ('glucose', '_fhiretl_state')")
+#>   tablas_dependientes
+#> 1                   0
+
+etl_run(archivos, v_glucosa, con, "glucose", replace = TRUE)$status
+#> [1] "committed"
+etl_run(archivos, v_glucosa, con, "glucose")$status
+#> [1] "unchanged"
+```
+
+Después repite sin `replace`. El `unchanged` confirma que ya está migrada.
+También se probó, fuera de este documento, con una base creada por el código
+anterior (`89a2773`): dio el mismo mensaje y la misma solución.
+
+Si ya no tienes los archivos de origen, no uses `replace = TRUE`. Conserva la
+tabla vieja y carga los datos nuevos con otro nombre de tabla.
+
+```r
+DBI::dbDisconnect(con)
+```
+
+## Referencia de funciones
+
+| Función | Qué hace | ¿Escribe? |
+|---|---|---|
+| [`etl_run()`](#etl_run) | Carga NDJSON en una tabla SQLite | Sí, en la base que le das |
+| [`etl_checkpoint()`](#etl_checkpoint) | Lee la ficha de una tabla gestionada | No |
+
+### `etl_run()`
+
+<!-- no-run -->
+```r
+etl_run(files, view, con, table, batch_size = 10000L, replace = FALSE, server = NULL)
+```
+
+| Argumento | Qué acepta | Por defecto |
+|---|---|---|
+| `files` | Una o más rutas locales que terminen en `.ndjson` o `.ndjson.gz`. El orden cuenta. No acepta URL ni carpetas. | Obligatorio |
+| `view` | Una ViewDefinition: ruta a un JSON, texto JSON o lista de R. | Obligatorio |
+| `con` | Conexión `RSQLite` abierta y sin transacción en curso. | Obligatorio |
+| `table` | Nombre de 1 a 63 caracteres: empieza por letra minúscula y sigue con minúsculas, números o `_`. No puede empezar por `sqlite_` ni `fhiretl_`. | Obligatorio |
+| `batch_size` | Entero positivo: máximo de líneas por bloque. Más pequeño reduce el tamaño de cada bloque y aumenta su número. | `10000L` |
+| `replace` | `TRUE` o `FALSE`. Permite sustituir otra carga gestionada. | `FALSE` |
+| `server` | Una URL base HTTP(S), o varias que sean alias del **mismo** servidor. | `NULL` |
+
+**Devuelve** una lista con dos elementos:
+
+- `status`: `"committed"` si guardó datos o `"unchanged"` si no hacía falta.
+- `manifest`: la ficha de la carga. Sus campos están en
+  [Formatos de salida](#salida-la-ficha-de-carga).
+
+Si algo falla, lanza un error de clase `fhiretl_error` con los campos `phase`,
+`block`, `line` y `file_index`. Los que no se conocen quedan en `NULL`.
+
+#### El argumento `server`
+
+Dos servidores distintos pueden tener cada uno un `Patient/p1` que son
+personas diferentes. `server` dice de cuál vienen tus archivos. No se envía
+ninguna petición a esa dirección.
+
+```r
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+f_dos <- tempfile(fileext = ".ndjson")
+writeLines(c(
+  '{"resourceType":"Observation","id":"o1","subject":{"reference":"https://a.example.invalid/fhir/Patient/p1"}}',
+  '{"resourceType":"Observation","id":"o2","subject":{"reference":"https://b.example.invalid/fhir/Patient/p1"}}'
+), f_dos)
+v_enlace <- list(
+  resourceType = "ViewDefinition", status = "active", resource = "Observation",
+  select = list(list(column = list(
+    list(name = "id", path = "getResourceKey()", type = "id"),
+    list(name = "patient_id", path = "subject.getReferenceKey(Patient)", type = "id")
+  )))
+)
+
+mostrar_error(etl_run(f_dos, v_enlace, con, "links"))
+#> fase:    transform
+#> mensaje: References span multiple servers. Set server to the source base URL before joining keys.
+x <- etl_run(f_dos, v_enlace, con, "links", server = "https://a.example.invalid/fhir")
+#> Warning: References to other servers have no local key.
+DBI::dbReadTable(con, "links")
+#>   id patient_id
+#> 1 o1         p1
+#> 2 o2       <NA>
+```
+
+La referencia al otro servidor queda como `NA`, con un aviso. Procesa cada
+origen por separado. La ficha guarda una huella de la dirección, no la
+dirección.
+
+### `etl_checkpoint()`
+
+<!-- no-run -->
+```r
+etl_checkpoint(con, table)
+```
+
+| Argumento | Qué acepta | Por defecto |
+|---|---|---|
+| `con` | Conexión `RSQLite` abierta | Obligatorio |
+| `table` | Nombre de la tabla, con las mismas reglas que en `etl_run()` | Obligatorio |
+
+**Devuelve** la ficha como lista, o `NULL` si la tabla no tiene ninguna. No
+crea fichas ni comprueba las filas.
+
+```r
+etl_checkpoint(con, "links")$rows
+#> [1] 2
+is.null(etl_checkpoint(con, "no_existe"))
+#> [1] TRUE
+DBI::dbDisconnect(con)
+```
+
+## Cómo funciona y lugar en la familia
 
 ```mermaid
 flowchart LR
-  A["Fuentes DBI / documentos"] --> B["Lectura y proyección explícitas"]
-  B --> C["fhirbuild: grafo local"]
-  M["fhircore: modelo fijado"] --> C
-  C --> D["Vista previa + manifiesto"]
-  E["NDJSON R4 local / gzip"] --> F["fhirviews: ViewDefinition tipada"]
-  F --> G["SQLite: staging + huella"]
-  G --> H["Publicación atómica"]
-  H --> I["Tabla + checkpoint"]
+  A["Archivos .ndjson o .ndjson.gz"] --> B["Revisión línea a línea y huellas"]
+  V["ViewDefinition"] --> C["fhirviews: recursos a filas"]
+  B --> C
+  C --> D["Tabla provisional"]
+  D --> E{"¿Cuadran recuentos y huellas?"}
+  E -- "Sí" --> F["Tabla + punto de control, juntos"]
+  E -- "No" --> G["Se deshace todo"]
 ```
 
-## Instalación de la propuesta estable exacta
+| Paquete | Para qué sirve |
+|---|---|
+| [fhircore](https://github.com/f-slg/fhircore) | Piezas comunes de versión, identidad y referencias |
+| [fhirbuild](https://github.com/f-slg/fhirbuild) | Construir recursos FHIR desde tablas |
+| [fhirviews](https://github.com/f-slg/fhirviews) | Convertir recursos FHIR en tablas y consultar servidores |
+| **fhiretl** | Cargar esas tablas en SQLite con seguridad y procedencia |
+| [fhirstack](https://github.com/f-slg/fhirstack) | Comprobar que las versiones de la familia son compatibles |
+| [fhircdm](https://github.com/f-slg/fhircdm) | Vista previa sintética de FHIR a OMOP |
+| [fhirsafe](https://github.com/f-slg/fhirsafe) | Seudonimizar recursos y medir el riesgo de reidentificación |
 
-R >= 4.1.0. Utilice una biblioteca separada y las fuentes ordinarias de los cinco paquetes, sin metadatos de instalación candidata Git SHA. Consulte el [manifiesto final](https://github.com/f-slg/fhircore/blob/qa/final-five-source-freeze-no-submission/docs/FINAL-FIVE-SOURCE-FREEZE.md) y el [archivo temporal de Actions](https://github.com/f-slg/fhircore/actions/runs/52006642444/artifacts/17935057207), que contiene únicamente cinco tarballs públicos y sus huellas SHA-256 (vence el 9 de enero de 2027 a las 16:03 hora Ecuador; requiere acceso autenticado a GitHub). No es una publicación.
+De todos ellos, `fhiretl` solo necesita `fhirviews`.
 
-| Paquete | Versión propuesta | Fuente exacta |
-|---|---|---|
-| fhirviews | 0.6.0 | [364106e](https://github.com/f-slg/fhirviews/tree/364106e780db7719f5d8e84be09b21ceddd60be9) |
-| fhircore | 0.1.0 | [af19c2e](https://github.com/f-slg/fhircore/tree/af19c2e66c9910ada47d05b273dc464cea5b518f) |
-| fhirbuild | 0.2.0 | [5daf912](https://github.com/f-slg/fhirbuild/tree/5daf912fe55df48e7f20b7c8cda103540d83495c) |
-| fhiretl | 0.2.0 | [c646934](https://github.com/f-slg/fhiretl/tree/c64693403fb1b0ef24b8477452f0848738b9a37e) |
-| fhirstack | 0.1.0 | [ff680e2](https://github.com/f-slg/fhirstack/tree/ff680e2f21cb4a786686018bcb8afc6644953da2) |
+## Formatos de entrada y salida
 
-Descomprima y compruebe las huellas según el manifiesto antes de instalar. En R:
+### Entrada: NDJSON
 
-```r
-install.packages(c("cli", "httr2", "jsonlite", "rlang", "V8",
-                   "digest", "DBI", "RSQLite"))
-archivos <- c("fhirviews_0.6.0.tar.gz", "fhircore_0.1.0.tar.gz",
-              "fhirbuild_0.2.0.tar.gz", "fhiretl_0.2.0.tar.gz",
-              "fhirstack_0.1.0.tar.gz")
-for (f in archivos) install.packages(f, repos = NULL, type = "source")
-fhirstack::stack_release_check(strict = TRUE, capabilities = TRUE,
-                              fhirviews_version = "0.6.0")
+Un recurso por línea, en UTF-8. Es el archivo de ejemplo del paquete:
+
+```json
+{"resourceType":"Patient","id":"synthetic-001","active":true,"gender":"female","birthDate":"1981"}
+{"resourceType":"Patient","id":"synthetic-002","active":false,"gender":"male","birthDate":"1990-07"}
+{"resourceType":"Patient","id":"synthetic-003","active":true}
 ```
 
-Si el archivo ha vencido, clone los repositorios y reconstruya cada fuente mediante `R CMD build` y `R CMD INSTALL` en el orden anterior, usando los SHA completos de la tabla. Para las viñetas de fhirviews se necesitan también knitr, rmarkdown y Pandoc. Una recompilación puede generar hashes distintos. Las instalaciones no descargan automáticamente drivers, JAR, modelos ni credenciales.
+Se aceptan finales de línea LF o CRLF, una marca BOM inicial, líneas en blanco
+y una última línea sin salto. Se rechazan:
 
-La compatibilidad ordinaria publicada de referencia continúa siendo fhirviews **0.5.1**; la correctiva propuesta **0.6.0** se selecciona explícitamente. El modo predeterminado de fhirstack no se cambia silenciosamente. Se verificaron ambos conjuntos exactos en fhiretl; los metadatos de versión no son una atestación criptográfica del contenido instalado.
+- líneas que no sean un objeto JSON con `resourceType`, y los `Bundle`;
+- claves JSON repetidas en un mismo objeto;
+- UTF-8 inválido, bytes nulos y secuencias Unicode incompletas;
+- líneas de más de 16 MiB ya descomprimidas;
+- objetos o listas con más de 128 niveles.
 
-## Ejemplo: dos Patient ficticios y analítica local R4
+### Entrada: ViewDefinition
+
+```json
+{
+  "resourceType": "ViewDefinition",
+  "name": "synthetic_patients",
+  "status": "active",
+  "resource": "Patient",
+  "select": [
+    {"column": [
+      {"name": "id", "path": "getResourceKey()", "type": "id"},
+      {"name": "active", "path": "active", "type": "boolean"},
+      {"name": "gender", "path": "gender", "type": "code"},
+      {"name": "birth_date", "path": "birthDate", "type": "date"}
+    ]}
+  ]
+}
+```
+
+Cada columna debe declarar un tipo simple. No se admiten columnas con
+`collection: true`.
+
+| Tipo FHIR | Tipo en SQLite |
+|---|---|
+| `boolean`, `integer`, `positiveInt`, `unsignedInt` | `INTEGER` |
+| `decimal` | `REAL` |
+| `base64Binary`, `canonical`, `code`, `date`, `dateTime`, `id`, `instant`, `markdown`, `oid`, `string`, `time`, `uri`, `url`, `uuid`, `xhtml` | `TEXT` |
+
+Si un paciente tiene varios nombres, usa `forEach` en la vista para obtener
+una fila por nombre:
 
 ```r
-library(fhiretl)
 con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
-archivo <- tempfile(fileext = ".ndjson")
-m <- fhirbuild::build_mapping("Patient", fields = c(id = "patient_id"))
-origen <- fhirbuild::build_source(
-  data.frame(patient_id = c("release-demo-p1", "release-demo-p2")), m)
-grafo <- fhirbuild::build_graph(list(patients = origen))
-fhirbuild::build_write(grafo, archivo)
-
-vista <- system.file("extdata", "patient-id-view.json", package = "fhirstack",
-                     mustWork = TRUE)
-etl_run(archivo, vista, con, "patients", batch_size = 1L)$status # committed
-DBI::dbReadTable(con, "patients") # dos filas
-etl_checkpoint(con, "patients")
-etl_run(archivo, vista, con, "patients", batch_size = 1L)$status # unchanged
+f <- tempfile(fileext = ".ndjson")
+writeLines('{"resourceType":"Patient","id":"p1","name":[{"family":"Ficticia"},{"family":"Inventada"}]}', f)
+v <- list(resourceType = "ViewDefinition", status = "active", resource = "Patient",
+  select = list(
+    list(column = list(list(name = "id", path = "getResourceKey()", type = "id"))),
+    list(forEach = "name",
+         column = list(list(name = "family", path = "family", type = "string")))))
+x <- etl_run(f, v, con, "names")
+DBI::dbReadTable(con, "names")
+#>   id    family
+#> 1 p1  Ficticia
+#> 2 p1 Inventada
 DBI::dbDisconnect(con)
-unlink(archivo)
 ```
 
-Este flujo sintético está comprobado en la [cadena ordinaria final](https://github.com/f-slg/fhircore/actions/runs/52006642444). Se confirma la tabla y su checkpoint en una sola transacción. Una repetición idéntica no duplica filas. No se escribe en un servidor FHIR.
+### Salida: tablas en la base
 
-### API propuesta estable
+| Tabla | Contenido |
+|---|---|
+| La que tú nombras | Los datos, con las columnas de la vista. Sin claves ni índices. |
+| `_fhiretl_state` | Las fichas: `target`, `run_id`, `manifest_json`, `format` |
+| `_fhiretl_stage` | Provisional. No queda después de una carga. |
 
-- `etl_run()` y `etl_checkpoint()`: instantáneas completas NDJSON/gzip R4 → SQLite y procedencia.
-- `etl_source_registry()` y `etl_source_plan()`: planificación estática por evidencia, sin conexión ni consulta.
-- `etl_stream_dbi()`, `etl_preview_fhir()` y `etl_preview_mongo()`: lectura revisada acotada y grafo local R4. Por defecto, simulación sin consulta de los datos.
-- `etl_preview_structural()`: subconjunto sintético explícito Patient/Observation con modelo exacto local (DSTU2, STU3, R4B, R5 y R6 snapshot experimental); no convierte versiones semánticamente ni valida perfiles. R4 usa una vía distinta. Consulte el [ejemplo R5 completo en inglés](README.md#version-specific-structural-preview).
-- `etl_transaction_preview()`: revisión de transacción sintética; ejecución restringida a una prueba de loopback, no a destinos reales.
+### Salida: la ficha de carga
 
-Los dos carriles ordinarios (0.5.1 y 0.6.0) fueron comprobados mediante dos Patient R5, modelo fijado, repetición idéntica, rechazo de versiones/SHA/modelo incorrectos y casos separados R4. [CI del ETL](https://github.com/f-slg/fhiretl/actions/runs/52005368896): Linux, 0 errores, 0 advertencias, 1 nota de reloj sin red en `R CMD check --as-cran --no-manual`. No es aceptación de CRAN.
+| Campo | Contenido |
+|---|---|
+| `format` | Versión del formato de ficha: `1` |
+| `run_id` | Huella que identifica la carga |
+| `table`, `resource` | Tabla de destino y tipo de recurso de la vista |
+| `input_policy` | Reglas de lectura: `"ndjson-v2"` |
+| `timezone` | Zona horaria de la sesión |
+| `server_aware` | Si el `fhirviews` instalado admite `server` |
+| `reference_server_sha256` | Huella de las direcciones de `server`, o `NULL` |
+| `source_sha256` | Una huella por archivo, en orden |
+| `view_sha256` | Huella de la vista |
+| `columns`, `fhir_types` | Columnas y sus tipos FHIR |
+| `batch_size`, `blocks` | Tamaño y número de bloques |
+| `resources`, `rows` | Recursos leídos y filas guardadas |
+| `content_sha256` | Huella de las filas guardadas |
+| `fhirviews_version`, `fhiretl_version`, `sqlite_adapter_version` | Versiones usadas |
+| `evaluator_js_sha256` | Huella del archivo JavaScript de `fhirviews` |
+| `committed_at_utc` | Fecha y hora de la carga, en UTC |
 
-## Ocho configuraciones de fuentes de base de datos probadas
+`resources` cuenta **todas** las líneas con un recurso, también las de otros
+tipos. `rows` cuenta las filas obtenidas. Por eso pueden diferir.
 
-Las pruebas son de configuraciones y fixtures concretos, no garantía genérica de un motor ni de todas las características del driver. SQLite es el único destino analítico probado; las demás son fuentes para previsualización local. Las seis pruebas heterogéneas más recientes se hicieron en candidatos de desarrollo concretos fhirviews 8c5f480, fhirbuild 5d9c4b y fhircore af19c2e; no se repitieron todas con los tarballs finales.
+## Errores frecuentes
 
-| Fuente | Configuración / alcance real | Evidencia |
-|---|---|---|
-| SQLite | RSQLite, fuente local, transacción analítica y repetición | [Cadena final](https://github.com/f-slg/fhircore/actions/runs/52006642444) |
-| PostgreSQL | 16.8 + RPostgres 1.5.0, filtro enlazado, BIGINT/DECIMAL texto, UTC, nulos y repetición | [CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
-| MySQL Community | 8.4.5 + RMariaDB 1.4.0, BIGINT sin signo/DECIMAL texto, UTC, rechazos | [CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
-| MongoDB | 7.0.16 + mongolite 4.1.0, ObjectId/Decimal128 y fecha UTC; rechazo de Double/nulos/faltantes | [CI](https://github.com/f-slg/fhiretl/actions/runs/52002562398) |
-| MariaDB | 11.4.5 + RMariaDB 1.4.0, BIGINT/DECIMAL texto, UTC y repetición | [CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
-| ClickHouse | 26.8.76.5, ODBC oficial 1.7.0/R odbc 1.7.2; SELECT estático revisado, UInt64/Decimal128; enlace de parámetros no verificado | [CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
-| H2 | 2.5.252 embebido en memoria, estrategia explícita h2-rjdbc, RJDBC 0.2-10/rJava 1.0-18/DBI 1.4.0/Java 21.0.9+10 | [CI](https://github.com/f-slg/fhiretl/actions/runs/52003372264) |
-| DuckDB | R 2.0.1, consulta local con proyecciones explícitas de precisión | [CI](https://github.com/f-slg/fhiretl/actions/runs/51968403633) |
+Los mensajes están en inglés y no incluyen datos del archivo. Todos los de
+esta tabla se provocaron de verdad para escribirla.
 
-`etl_source_registry()` de la propuesta estable registra 32 rutas: 8 DB con evidencia, 1 analítica NDJSON y 23 previstas. Oracle, SQL Server, IBM Db2, SAP HANA, Snowflake, BigQuery, Spark, Databricks, Redshift, Trino, Presto, Redis, Neo4j, Cassandra y otros motores planificados **no están verificados**. No inferir compatibilidad general ODBC/JDBC. El registro no conecta ni obtiene credenciales y no constituye autorización.
+| Fase | Mensaje literal | Causa | Solución |
+|---|---|---|---|
+| `input` | `Use an open RSQLite connection.` | Conexión cerrada o de otra base | Abre una con `DBI::dbConnect(RSQLite::SQLite(), ...)` |
+| `input` | `Supply existing local .ndjson or .ndjson.gz files.` | Ruta mal escrita, URL u otra extensión | Comprueba `file.exists()` y la extensión |
+| `input` | `Use a non-reserved lowercase table identifier (1-63 characters).` | Nombre con mayúsculas, espacios o prefijo reservado | Usa algo como `lab_results` |
+| `input` | `batch_size must be a positive integer.` | `0`, decimal o `NA` | Usa un entero, como `5000` |
+| `input` | `replace must be TRUE or FALSE.` | `NA` u otro valor | Usa `TRUE` o `FALSE` |
+| `input` | `Each nonblank line must be a JSON FHIR resource object (not a Bundle).` | JSON roto, recurso repartido en varias líneas o `Bundle` | Mira `line` y `file_index`; escribe un recurso por línea |
+| `input` | `Duplicate JSON object member names are not permitted.` | Una clave aparece dos veces en el mismo objeto | Corrige el programa que genera el archivo |
+| `input` | `Invalid UTF-8 input.` | Archivo en Latin-1 u otra codificación | Conviértelo a UTF-8 |
+| `input` | `Raw NUL bytes are not permitted in NDJSON.` | Archivo dañado o en UTF-16 | Vuelve a exportarlo en UTF-8 |
+| `input` | `A temporary SQLite object shadows a managed or reserved name.` | Hay una tabla temporal con el mismo nombre | Bórrala o usa otro nombre |
+| `input` | `Supply one or more HTTP(S) base URLs for the same FHIR server.` | `server` sin `http(s)://`, con usuario o con `?` | Usa `https://servidor.example/fhir` |
+| `input` | `The installed fhirviews cannot scope references. Install a version with server support.` | `server` con `fhirviews` 0.5.1 | Instala la revisión indicada en [Instalación](#instalación) |
+| `schema` | `Declare a supported scalar FHIR primitive type for each named column.` | Falta `type`, el tipo no es simple o hay `collection: true` | Declara un tipo de la [tabla de tipos](#entrada-viewdefinition) |
+| `transaction` | `Could not begin a transaction; ensure the connection has no active transaction.` | Llamaste a `dbBegin()` antes | Termina esa transacción y repite |
+| `transform` | `Input or strict ViewDefinition evaluation failed; load rolled back.` | Un valor no encaja con su tipo o una ruta da varios valores | Mira `block`; revisa los datos o usa `forEach` |
+| `transform` | `References span multiple servers. Set server to the source base URL before joining keys.` | Hay referencias a varios servidores | Separa los orígenes y usa `server` |
+| `checkpoint` | `A different managed snapshot exists; set replace = TRUE to replace it atomically.` | Cambió algo de la [lista de identidad](#qué-cambia-el-run_id) | Confirma que el cambio es correcto y usa `replace = TRUE` |
+| `checkpoint` | `Destination exists without a fhiretl checkpoint; refusing to overwrite.` | La tabla ya existía y no es de `fhiretl` | Usa otro nombre |
+| `checkpoint` | `Managed table content was changed after it was loaded; refusing to continue.` | Alguien editó filas | Consulta [Cambios hechos a mano](#cambios-hechos-a-mano) |
+| `checkpoint` | `Managed table is missing or does not match its checkpoint; refusing automatic repair.` | Alguien borró la tabla o cambió sus columnas o filas | Averigua qué pasó. Si la tabla ya no existe, borra su fila de `_fhiretl_state` y carga |
+| `checkpoint` | `Cannot replace a table referenced by a foreign key.` | Otra tabla depende de esta | Lee [por qué se rechaza](#por-qué-se-rechaza-una-tabla-con-claves-foráneas-dependientes) |
+| `checkpoint` | `This checkpoint has no content hash, so the table cannot be verified; set replace = TRUE to load it again.` | Base creada con una revisión anterior | Consulta [Migrar](#migrar-desde-cargas-anteriores) |
+| `staging` | `Reserved staging table already exists; refusing to overwrite.` | Existe una tabla `_fhiretl_stage` ajena a la carga | Averigua quién la creó; bórrala solo si no la necesitas |
+| `staging` | `Could not create typed staging table.` | Otro proceso tiene bloqueada la base | Cierra el otro proceso y repite |
+| `publish` | `Could not publish data and checkpoint; load rolled back.` | Otra conexión estaba leyendo la base al confirmar | Cierra las consultas abiertas y repite |
+| `publish` | `Replacement would invalidate an existing SQL view.` | Una vista usa una columna que desaparece | Cambia o borra la vista y repite |
 
-### Experimentos posteriores, fuera de la versión estable congelada
+Un ejemplo para ver qué contiene el error:
 
-- **CSV y Parquet:** [candidato de desarrollo](https://github.com/f-slg/fhiretl/tree/b07a3085ea22d09f749ba41f4b1524056eaba839); dos recursos sintéticos R4 por formato, texto exacto, repetición y [18 rechazos](https://github.com/f-slg/fhiretl/actions/runs/51994783039) de URL/glob, tamaño/filas/payload, proyecciones, duplicados, bytes NUL/UTF-8, nulos, fechas no admitidas, tipos flotantes/anidados. No es un conector genérico de archivos ni almacenes en la nube.
-- **Firebird:** [PR #23](https://github.com/f-slg/fhiretl/pull/23), implementación exacta e6887ae y [evidencia](https://github.com/f-slg/fhiretl/blob/docs/firebird-fixture-evidence/docs/FIREBIRD-FIXTURE-ADAPTER-OBSERVED.md). Exclusivamente fixture local Firebird 5.0.4/Jaybird 6.0.7, estrategia restringida, SHA del JAR realmente cargado, SELECT fijo, un parámetro textual y máximo dos filas, usuario sintético de lectura. Dos Observation con BIGINT/DECIMAL/DATE/NULL de origen, vista local y repetición, ocho rechazos, INSERT denegado y recuperación. [CI dedicado](https://github.com/f-slg/fhiretl/actions/runs/52004716720). **No es un conector Firebird general, no promocionado en el registro ni incluido en la congelación estable.**
+```r
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+f <- tempfile(fileext = ".ndjson")
+writeLines(c('{"resourceType":"Patient","id":"a"}',
+             '{"resourceType":"Patient","id":"b","active":"yes"}'), f)
+error <- tryCatch(etl_run(f, vista, con, "patients", batch_size = 1),
+                  fhiretl_error = identity)
+conditionMessage(error)
+#> [1] "Input or strict ViewDefinition evaluation failed; load rolled back."
+c(fase = error$phase, bloque = error$block)
+#>        fase      bloque
+#> "transform"         "2"
+DBI::dbDisconnect(con)
+```
 
-- **Firebird por ODBC nativo:** [QA 52026639177](https://github.com/f-slg/fhiretl/actions/runs/52026639177), Firebird 5.0.4 oficial, ODBC **3.5.0-rc3 prerelease**, R odbc 1.7.2. Dos consultas locales revisadas con binding DBI, entero/decimal/fecha/NULL, dos Observation, rechazos por filas/bytes/identidad nula e INSERT denegado y recuperación. [Hashes exactos del driver y fixture](https://github.com/f-slg/fhiretl/blob/3e1316654bb8ca8f502c6de1382ee0b30e56470b/docs/firebird-odbc-qa.md). QA, no conector estable general ni soporte ODBC universal ni promoción.
-- **Telemetría de dispositivos:** [52030674285](https://github.com/f-slg/fhiretl/actions/runs/52030674285) b07a, tres lecturas sintéticas ordenadas con decimal/UTC; 1 Device, 1 DeviceMetric, 3 Observation con referencias locales, tres proyecciones/repetición, cuatro rechazos y aislamiento de parámetro. [Informe](https://github.com/f-slg/fhiretl/blob/f9e33798b03b98832c0c6d211964846322b6a9b3/docs/device-telemetry-qa.md). Inspirado en Caliper; únicamente base R4, no wearable real, interpretación clínica ni conformidad Caliper/PoCD.
-- **Entrega local Bulk Data:** QA independiente de fhirstack [52030612780](https://github.com/f-slg/fhirstack/actions/runs/52030612780), ETL1fc estricto: tres archivos preexistentes de 324 bytes, 1 Location/2 Device, dos proyecciones SQLite con repetición y reemplazo inválido conservando estado, 22 rechazos. [Informe](https://github.com/f-slg/fhirstack/blob/4acda703adadff8fef6534f274e8b2017617324e/benchmarks/BULK-PUBLIC-HEALTH-LOCAL-OBSERVED.md). URLs inertes, sin inicio/consulta/descarga/auth real, no cliente Bulk exportado de fhiretl ni certificación del acelerador Helios.
-- **Protocolo independiente de vigilancia:** [52031947400](https://github.com/f-slg/fhirstack/actions/runs/52031947400), ocho recursos ficticios, cinco proyecciones SQLite locales, repetición y rollback, alcance exacto. [Protocolo reproducible](https://github.com/f-slg/fhirstack/blob/676b9d970b3e81cd25ca57e9ac2e3a2acf2c3d3c/docs/EXTERNAL-SURVEILLANCE-REPRODUCTION.md). Sin servidor real, perfil nacional, incidencia ni cobertura de vacunación real. Pista ordinaria preparada separada.
+Los errores de lectura indican la línea. Los de evaluación indican solo el
+bloque. Con `batch_size = 1`, el bloque equivale a la línea y te ayuda a
+encontrarla, aunque la carga será más lenta.
 
-## Seguridad, precisión y límites
+## Preguntas frecuentes
 
-- NDJSON literal de recursos conocidos R4 (143 tipos de fila); rechazo de NUL, claves JSON duplicadas, JSON inválido, tipos desconocidos/abstractos y Bundle/Binary/Parameters, que requieren rutas especiales. No se inventa deduplicación clínica ni upsert incremental.
-- Lecturas en conexión propia, autorizada, de solo lectura, SQL revisado y parámetros enlazados cuando el driver está probado. Orden determinista, fuente consistente e inmutable; los límites de campo/documento/lote/total se aplican después de recuperar el lote, no limitan la memoria del driver.
-- BIGINT y DECIMAL deben proyectarse explícitamente como texto si se necesita precisión léxica. SQLite REAL es binary64 aproximado. No inferir unidades, fechas faltantes o nulos. Las formas de BSON proyectadas no prueban por sí solas procedencia canónica.
-- Publicación local atómica, digest multiconjunto tipado, revisión de esquema/conteo y huella de entrada. Cambiar instantánea gestionada requiere reemplazo explícito. No modificar tablas administradas fuera del paquete.
-- Manifiestos y huellas pueden ser sensibles; no son anonimización. No subir datos clínicos, credenciales, extractos/bases reales ni terminología clínica licenciada. fhiretl no descarga paquetes de terminología ni redistribuye bibliotecas terminológicas clínicas licenciadas.
+**¿Puedo añadir filas a una tabla?** No. Pasa todos los archivos juntos y usa
+`replace = TRUE`.
 
-Las pruebas con datos ficticios no constituyen validación clínica ni autorización institucional. [Experimento offline HL7 Validator R4](https://github.com/f-slg/fhircore/blob/qa/official-validator-r4-all-146/docs/OFFICIAL-VALIDATOR-R4-ALL-146.md): 146 fixtures, 59 sin errores fatales/error, 87 con errores; advertencias conservadas. [Grafo sintético cerrado](https://github.com/f-slg/fhircore/actions/runs/52003213281): ocho referencias resueltas, cero errores y doce advertencias. Es evidencia limitada de un grafo y contexto concretos, no convalidación de los modelos completos. Para producción se requieren validación independiente de perfiles, terminologías, seguridad, privacidad, interoperabilidad y aceptación institucional.
+**¿Quita pacientes duplicados?** No. Dos líneas iguales dan dos filas. Tampoco
+decide si dos fichas son la misma persona.
 
-## Preparación y licencias
+**¿Qué pasa con las líneas de otro tipo de recurso?** Se cuentan en
+`resources`, pero no dan filas. Puedes pasar un archivo mezclado con vistas
+distintas y tablas distintas.
 
-[Congelación final de cinco fuentes](https://github.com/f-slg/fhircore/actions/runs/52006642444): las cinco compiladas y auditadas, instalaciones ordinarias y verificación explícita de gate correctivo y casos sintéticos R4/R5. No se repitió toda la matriz de checks/plataformas en este congelamiento. Quedan separados la aceptación formal, el envío a CRAN, los tags/releases, los checks remotos y cualquier autorización de marca/nombre.
+**¿Valida FHIR?** No. Comprueba la forma del JSON y los tipos que la vista
+necesita. No comprueba que `resourceType` exista en R4 ni que una fecha sea
+real: `"birthDate":"hola"` se guarda como texto.
+
+**¿Conserva los decimales exactos?** No siempre. `REAL` es un número binario de
+64 bits. Los ceros finales de `1.10` se pierden.
+
+**¿Funciona con DuckDB o PostgreSQL?** Esta revisión, no. Solo con SQLite.
+
+**¿Puedo leer la base mientras se carga?** Con la configuración normal de
+SQLite, una lectura abierta en otra conexión puede impedir que la carga se
+confirme, y una escritura la bloquea. En ambos casos la carga se revierte. Programa las
+cargas cuando no haya otros usos.
+
+**¿Dónde están `etl_preview_fhir()`, `etl_source_registry()` y otras?** En
+ramas experimentales y en el candidato 0.2.0, no aquí. Las describe
+[docs/EVIDENCIA.md](docs/EVIDENCIA.md).
+
+**¿Puedo borrar `_fhiretl_state`?** Mejor no. Sin ella, `fhiretl` considera
+ajenas tus tablas y se niega a sustituirlas.
+
+## Seguridad y privacidad
+
+- No se conecta a ninguna red. Lee archivos locales y escribe en la base que
+  le das.
+- La base contiene los datos **sin cifrar y sin seudonimizar**. Protégela
+  igual que los archivos de origen.
+- Las huellas no son anonimato. Quien tenga un archivo candidato puede
+  comprobar si es el que cargaste. Trata las fichas como información sensible.
+- Los mensajes de error no copian datos, rutas ni texto de la base. Tu propio
+  código sí podría hacerlo si imprime tablas.
+- No publiques datos reales, credenciales ni bases en GitHub.
+
+El paquete no garantiza anonimato, cumplimiento legal ni validez clínica.
+Lee [SECURITY.md](SECURITY.md) para informar de un problema.
+
+## Límites conocidos
+
+- Solo SQLite, solo archivos locales y solo sustitución completa.
+- Cada tabla es una transacción. No hay transacción para varias tablas.
+- Solo se guarda la ficha de la última carga.
+- No sigue los cambios, versiones o borrados de recursos de un servidor.
+- No valida perfiles, terminologías ni que las referencias existan.
+- No acepta columnas con listas ni objetos.
+- `decimal` pierde precisión fuera de lo que admite un número de 64 bits.
+- En cada llamada vuelve a leer la tabla entera para comprobarla. En tablas
+  grandes, un `unchanged` no es instantáneo.
+- Los archivos no deben cambiar durante la carga. Si cambian, se revierte.
+- El límite de 16 MiB es por línea. No limita la memoria total.
+- Con `fhirviews` 0.5.1, dos servidores con el mismo identificador se mezclan
+  sin aviso.
+
+## Estado, versiones y evidencia
+
+| Qué | Estado |
+|---|---|
+| Esta revisión | 0.0.0.9000, en desarrollo |
+| CRAN | No publicada |
+| Datos usados | Solo ficticios |
+| Este documento | Ejemplos ejecutados con R 4.5.2 en Linux |
+| Windows y macOS | El [flujo de comprobación](.github/workflows/R-CMD-check.yaml) los incluye; consulta su resultado para tu revisión en [Actions](https://github.com/f-slg/fhiretl/actions) |
+
+Los congelamientos, huellas, ejecuciones de CI, matrices de bases de datos y
+ramas experimentales están en **[docs/EVIDENCIA.md](docs/EVIDENCIA.md)**. Esa
+evidencia pertenece a otras revisiones y no demuestra nada sobre esta.
+
+Los cambios están en [NEWS.md](NEWS.md) y los planes en
+[ROADMAP.md](ROADMAP.md).
+
+## Desarrollo y contribuciones
+
+Desde una copia del repositorio, con `testthat` y `RSQLite` instalados:
+
+```sh
+R CMD build .
+R CMD check --no-manual fhiretl_0.0.0.9000.tar.gz
+```
+
+Lee [CONTRIBUTING.md](CONTRIBUTING.md) antes de proponer un cambio. Usa solo
+datos inventados. Los problemas de FHIRPath o de ViewDefinition corresponden a
+[fhirviews](https://github.com/f-slg/fhirviews/issues); los demás, a
+[las incidencias de fhiretl](https://github.com/f-slg/fhiretl/issues).
+
+## Cómo citar
+
+Indica siempre la versión y el commit, porque varias revisiones comparten
+número. Los datos están en [CITATION.cff](CITATION.cff):
+
+> Salas Guerrero, Ronald Fabricio. *fhiretl: Transactional FHIR Analytics
+> Pipelines*. Versión 0.0.0.9000. https://github.com/f-slg/fhiretl
+
+## Licencia y marcas
 
 Fuentes oficiales: [FHIR R4](https://hl7.org/fhir/R4/) · [Versiones FHIR](https://hl7.org/fhir/directory.html) · [SQL on FHIR](https://sql-on-fhir.org/) · [DBI](https://dbi.r-dbi.org/) · [Licencia y marca FHIR](https://hl7.org/fhir/R4/license.html)
 
-Código MIT; los estándares, drivers y terminologías de terceros mantienen sus licencias. HL7® y FHIR® son marcas registradas de Health Level Seven International; su mención identifica la especificación técnica, no afiliación ni respaldo. No se afirma permiso de marca o aprobación del nombre.
+Código [MIT](LICENSE.md); los estándares, drivers y terminologías de terceros mantienen sus licencias. HL7® y FHIR® son marcas registradas de Health Level Seven International; su mención identifica la especificación técnica, no afiliación ni respaldo. No se afirma permiso de marca o aprobación del nombre.
 
 Autor: Ronald Fabricio Salas Guerrero · [ORCID](https://orcid.org/0000-0001-5077-1522).
