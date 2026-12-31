@@ -1,30 +1,66 @@
 name: R-CMD-check
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: check-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: true
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        r: [release]
+        include:
+          - {os: ubuntu-latest, r: 'release'}
+          - {os: ubuntu-latest, r: '4.1'}
+          - {os: macos-latest, r: 'release'}
+          - {os: windows-latest, r: 'release'}
     runs-on: ${{ matrix.os }}
     env:
       R_KEEP_PKG_SOURCE: "yes"
+      # mongolite, RJDBC and rJava need external software; tests skip them.
+      _R_CHECK_FORCE_SUGGESTS_: 'false'
+      CORE_SHA: ef5c053cd85974979f4eda112e11ed5d9e0f337e
+      BUILD_SHA: 902bc126723794c2c3020da4d735c852ae715936
     steps:
       - uses: actions/checkout@v4
-      - uses: r-lib/actions/setup-pandoc@v2
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.r }}
           use-public-rspm: true
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        with:
-          extra-packages: any::rcmdcheck
-          needs: check
-      - name: Run package check (no upload of artifacts)
+      - name: Install system libraries to compile sources with R 4.1
+        if: matrix.os == 'ubuntu-latest' && matrix.r == '4.1'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev libnode-dev
+      - name: Fetch the unpublished companions at exact commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch() {
+            git init -q "$1"
+            git -C "$1" fetch --depth=1 "https://github.com/f-slg/$1.git" "$2"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$2"
+          }
+          cd "$RUNNER_TEMP"
+          fetch fhircore "$CORE_SHA"
+          fetch fhirbuild "$BUILD_SHA"
+      - name: Install dependencies
+        shell: Rscript {0}
+        run: |
+          needed <- c("rcmdcheck", "testthat", "DBI", "digest", "fhirviews", "jsonlite",
+                      "httr2", "RSQLite", "xml2")
+          install.packages(needed)
+          for (p in c("fhircore", "fhirbuild"))
+            install.packages(file.path(Sys.getenv("RUNNER_TEMP"), p), repos = NULL, type = "source")
+          needed <- c(needed, "fhircore", "fhirbuild")
+          stopifnot(all(vapply(needed, requireNamespace, logical(1), quietly = TRUE)),
+                    packageVersion("fhircore") == "0.1.0", packageVersion("fhirbuild") == "0.2.0")
+      - name: Check package
         shell: Rscript {0}
         run: rcmdcheck::rcmdcheck(args = "--no-manual", error_on = "warning")

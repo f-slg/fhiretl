@@ -10,6 +10,7 @@ contact route (https://github.com/f-slg) rather than an issue with sensitive
 details. In deployments, use least-privilege credentials, encryption and
 auditing appropriate to the institution and jurisdiction.
 
-The MVP performs local file reads and SQLite writes; no FHIR server write,
-authorization flow, or external data transfer is implemented. Treat manifest
+`etl_run()` reads local files and writes to SQLite. The previews read from the
+connection that the caller opens. `etl_transaction_preview()` can send only to a
+test server at 127.0.0.1. No authorization flow is implemented. Treat manifest
 hashes as potentially sensitive and keep databases under authorized controls.

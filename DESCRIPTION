@@ -1,7 +1,7 @@
 Package: fhiretl
 Type: Package
-Title: Transactional FHIR Analytics Pipelines
-Version: 0.0.0.9000
+Title: Transactional FHIR Analytics and Offline Construction Pipelines
+Version: 0.2.0
 Authors@R: person("Ronald Fabricio", "Salas Guerrero",
     email = "fabriciosalasguerrero@gmail.com",
     role = c("aut", "cre", "cph"),
@@ -12,8 +12,13 @@ Description: Orchestrates local, reproducible extract, transform and load
     SQL on FHIR ViewDefinitions using 'fhirviews', loads typed tables
     in a transaction, and records content identities and checkpoint
     metadata. Repeated identical committed snapshots are not appended.
-    The current implementation is intended for development and testing,
-    not clinical deployment.
+    Provides bounded relational and document source previews using optional
+    'fhirbuild' for resource construction (sources at
+    <https://github.com/f-slg/fhirbuild>) and a synthetic loopback-only
+    transaction review experiment. Optional exact model metadata from
+    'fhircore' (<https://github.com/f-slg/fhircore>) supports a restricted
+    synthetic structural preview. The current implementation is intended
+    for development and testing, not clinical deployment.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1.0)
@@ -21,9 +26,16 @@ Imports:
     DBI,
     digest,
     fhirviews (>= 0.5.1),
-    jsonlite
+    jsonlite,
+    methods
 Suggests:
+    fhirbuild (>= 0.2.0),
+    fhircore (>= 0.1.0),
+    mongolite,
+    httr2,
     RSQLite,
+    RJDBC (>= 0.2-10),
+    rJava (>= 1.0-18),
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
 URL: https://github.com/f-slg/fhiretl

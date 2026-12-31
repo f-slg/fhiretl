@@ -92,7 +92,7 @@
 }
 
 # Contract is independent of later batch composition. Only flat scalar
-# primitives are persisted in v0.0.0.9000. The evaluator owns FHIR semantics.
+# primitives are persisted. The evaluator owns FHIR semantics.
 .contract <- function(view) {
   primitives <- c("base64Binary", "boolean", "canonical", "code", "date",
                   "dateTime", "decimal", "id", "instant", "integer", "markdown",
@@ -156,7 +156,11 @@
   if (nrow(x) != 1L || !isTRUE(x$format[[1L]] == 1L)) {
     .abort_etl("checkpoint", "Checkpoint has an incompatible format.")
   }
-  m <- jsonlite::parse_json(x$manifest_json[[1L]], simplifyVector = TRUE)
+  txt <- x$manifest_json[[1L]]
+  if (!is.character(txt) || is.na(txt) || !startsWith(trimws(txt), "{")) {
+    .abort_etl("checkpoint", "Checkpoint must contain literal JSON object text.")
+  }
+  m <- jsonlite::parse_json(txt, simplifyVector = TRUE)
   if (!is.list(m) || !identical(m$run_id, x$run_id[[1L]]) ||
       !identical(m$table, table) || !is.numeric(m$rows) ||
       length(m$rows) != 1L || is.na(m$rows) || !is.finite(m$rows) ||
@@ -167,6 +171,17 @@
     .abort_etl("checkpoint", "Checkpoint contents are incompatible.")
   }
   m
+}
+
+# Development builds of fhirviews can share a version number. Record the
+# commit when the installation has it; released builds have none.
+.fhirviews_revision <- function() {
+  desc <- utils::packageDescription("fhirviews")
+  sha <- desc[["RemoteSha"]]
+  if (is.null(sha)) sha <- desc[["GithubSHA1"]]
+  if (!is.character(sha) || length(sha) != 1L ||
+      is.na(sha) || !grepl("^[0-9a-fA-F]{40}$", sha)) return(NULL)
+  tolower(sha)
 }
 
 .row_count <- function(con, name) {
@@ -302,6 +317,10 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   paths <- .paths(files)
   hashes <- .identities(paths)
   v <- .safe(fhirviews::vista_leer(view), "schema", "Invalid ViewDefinition.")
+  if (!is.character(v[["resource"]]) || length(v[["resource"]]) != 1L ||
+      !v[["resource"]] %in% .r4_row_types()) {
+    .abort_etl("schema", "The view must name a known R4 row resource type.")
+  }
   column_types <- .contract(v)
   view_json <- .safe(as.character(fhirviews::vista_json(v, bonito = FALSE)),
                      "schema", "Could not serialize ViewDefinition.")
@@ -318,13 +337,14 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   adapter <- as.character(utils::packageVersion("RSQLite"))
   zone <- .session_zone()
   # Never reuse a snapshot accepted by the old, permissive input reader.
-  input_policy <- "ndjson-v2"
+  input_policy <- "ndjson-v3"
+  revision <- .fhirviews_revision()
   identity <- jsonlite::toJSON(list(
     input_policy = input_policy, reference_server_sha256 = scope_sha,
     server_aware = "servidor" %in% names(formals(evaluator)),
     format = 1L, files = as.list(hashes), view_sha256 = view_sha,
     resource = v$resource, table = table, fhirviews = engine,
-    evaluator_js_sha256 = js_sha, fhiretl = version, sqlite_adapter = adapter,
+    evaluator_js_sha256 = js_sha, fhirviews_git_sha = revision, fhiretl = version, sqlite_adapter = adapter,
     batch_size = as.integer(batch_size),
     # Dates without a zone are compared in the zone of the session.
     timezone = zone), auto_unbox = TRUE, null = "null")
@@ -433,8 +453,11 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
                    batch_size = as.integer(batch_size),
                    resources = as.numeric(totals$recursos),
                    rows = as.numeric(rows_written),
-                   content_sha256 = content_sha, blocks = as.integer(num_blocks),
+                   content_sha256 = content_sha,
+                   decimal_storage = "SQLite REAL (binary64; not exact)",
+                   blocks = as.integer(num_blocks),
                    fhirviews_version = engine, evaluator_js_sha256 = js_sha,
+                   fhirviews_git_sha = revision,
                    fhiretl_version = version,
                    sqlite_adapter_version = adapter,
                    committed_at_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))

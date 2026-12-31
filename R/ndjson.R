@@ -75,11 +75,23 @@
   grepl(pattern, txt, perl = TRUE, useBytes = TRUE)
 }
 
+# Bundle, Binary and Parameters hold other payloads: one row per resource
+# would silently misrepresent them.
+.r4_row_types <- function() {
+  types <- readLines(system.file("extdata", "r4-resource-types-143.txt",
+                                 package = "fhiretl"), warn = FALSE)
+  if (length(types) != 143L || anyDuplicated(types)) {
+    .abort_etl("schema", "The installed R4 resource type list is incomplete.")
+  }
+  types
+}
+
 # Validate each member before the projection engine sees the text. In
 # particular, jsonlite and JavaScript can disagree on duplicate member names.
 # Keep the same input contract with older fhirviews versions, too.
 .preflight <- function(paths) {
   count <- 0
+  known_types <- .r4_row_types()
   for (i in seq_along(paths)) {
     inspect <- function(txt, line) {
       if (!nzchar(trimws(txt))) return(invisible(NULL))
@@ -95,9 +107,12 @@
       .assert_unique_json_members(resource, line, i)
       kind <- if (is.list(resource)) resource[["resourceType", exact = TRUE]]
       if (!is.character(kind) || length(kind) != 1L || is.na(kind) ||
-          !grepl("^[A-Z][A-Za-z0-9]*\\z", kind, perl = TRUE) ||
-          identical(kind, "Bundle")) {
+          !grepl("^[A-Z][A-Za-z0-9]*\\z", kind, perl = TRUE)) {
         .abort_etl("input", "Each nonblank line must be a JSON FHIR resource object (not a Bundle).",
+                   line = line, file_index = i)
+      }
+      if (!kind %in% known_types) {
+        .abort_etl("input", "Use a known R4 row resource (not a Bundle, Binary, Parameters, abstract or unknown type).",
                    line = line, file_index = i)
       }
       count <<- count + 1

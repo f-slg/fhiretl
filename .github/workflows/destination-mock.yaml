@@ -1,0 +1,61 @@
+name: FHIR destination loopback mock
+on:
+  push:
+    branches:
+      - feature/fhir-destination-mock
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "0b63846e376386d972b1b949d51a46e2ad242637"
+      FHIRETL_MOCK_DESTINATION: "1"
+      R_KEEP_PKG_SOURCE: "yes"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact fhirviews candidate and local test dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
+                             "jsonlite", "RSQLite", "mongolite", "httr2", "testthat"))
+          expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
+          remotes::install_github("f-slg/fhirviews", ref = expected,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got <- utils::packageDescription("fhirviews")$RemoteSha
+          stopifnot(identical(got, expected))
+          cat("Pinned fhirviews version:", as.character(packageVersion("fhirviews")),
+              "SHA:", got, "\n")
+          expected_build <- Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA")
+          remotes::install_github("f-slg/fhirbuild", ref = expected_build,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got_build <- utils::packageDescription("fhirbuild")$RemoteSha
+          stopifnot(identical(got_build, expected_build))
+          cat("Pinned fhirbuild version:", as.character(packageVersion("fhirbuild")),
+              "SHA:", got_build, "\n")
+      - name: R CMD check on candidate (no cache or artifact upload)
+        shell: Rscript {0}
+        run: rcmdcheck::rcmdcheck(args = "--no-manual", error_on = "warning")
+      - name: Verify test-only loopback FHIR transaction transport
+        run: |
+          R CMD INSTALL .
+          python3 tests/integration/mock-fhir.py &
+          mock_pid=$!
+          trap 'kill "$mock_pid" || true' EXIT
+          for i in $(seq 1 10); do
+            curl --fail --silent http://127.0.0.1:8765/stats >/dev/null && break
+            sleep 1
+          done
+          Rscript tests/integration/transaction-mock.R

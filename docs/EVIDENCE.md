@@ -3,15 +3,14 @@
 [Back to the README](../README.md) · [Español](EVIDENCIA.md)
 
 > **Read this first.** This page keeps, in full, the technical part of the README as it stood on
-> 30 December 2026. It describes other revisions: the frozen 0.2.0 candidate and several
-> experimental branches. **It does not describe the code of this branch**, which exports only
-> `etl_run()` and `etl_checkpoint()`. In particular, this branch:
+> 30 December 2026. It describes other revisions: the frozen 0.2.0 candidate (`c646934`) and several
+> experimental branches. The 0.2.0 of this branch joins that candidate with later corrections, so the
+> runs cited here **do not test this code**. Differences from the candidate:
 >
-> - does not include `etl_preview_fhir()`, `etl_preview_structural()`, `etl_preview_mongo()`,
->   `etl_stream_dbi()`, `etl_source_registry()`, `etl_source_plan()` or `etl_transaction_preview()`;
-> - does not check `resourceType` against the list of 143 R4 types; it only refuses `Bundle` and
->   malformed names;
-> - hashes the stored rows in order, not as an unordered multiset.
+> - it hashes the stored rows in order, not as an unordered multiset;
+> - `etl_run()` has `server` and also depends on the session time zone;
+> - the manifest uses `input_policy` instead of `input_contract`;
+> - it does not include `etl_preview_file()`, which belongs to 0.2.0.9001.
 >
 > The code on this page was not run again when it was moved. The links to runs and artifacts may
 > expire.
