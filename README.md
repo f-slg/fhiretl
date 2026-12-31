@@ -94,24 +94,25 @@ those dependencies already compiled. Linux may need system libraries; on
 Debian and Ubuntu they are usually `libnode-dev`, `libcurl4-openssl-dev` and
 `libssl-dev`. If one is missing, the installation message says which.
 
-Install the exact revisions this document was tested with:
+Install these exact revisions. The one of `fhirviews` is a development revision and
+includes the fix of the [bug that gave back the original data](https://github.com/f-slg/fhirviews/pull/54)
+of changed resources:
 
 <!-- no-run -->
 ```r
 install.packages(c("remotes", "DBI", "RSQLite", "digest", "jsonlite"))
 
 remotes::install_github("f-slg/fhirviews",
-                        ref = "2772092fa8e075ea5b456e88db337bd081710aec")
+                        ref = "016e58e76aefceccc8623648dcc5727f81ed4320")
 remotes::install_github("f-slg/fhiretl",
                         ref = "499b11e233c09a21c13efea2b0cfe63a7caff3c9")
 ```
 
 Two warnings about versions:
 
-- Several revisions share the number 0.0.0.9000. Until this branch is merged
-  into `main`, installing `f-slg/fhiretl` without `ref` gives you earlier
-  code, without `server`, without the content check and without the foreign
-  key protection.
+- Several revisions share the number 0.0.0.9000. Those from before
+  31 December 2026 do not have `server`, the content check or the foreign key
+  protection. To repeat a job, always install with `ref`.
 - It also works with `fhirviews` 0.5.1 from CRAN, but without the `server`
   argument and with no notice when references mix several servers.
 
@@ -612,7 +613,7 @@ etl_run(files, v_glucose, con, "glucose")$status
 
 Then repeat without `replace`. The `unchanged` confirms that it is migrated.
 This was also tested, outside this document, with a database created by the
-code in `main` (`89a2773`): it gave the same message and the same solution.
+earlier code (`89a2773`): it gave the same message and the same solution.
 
 If you no longer have the source files, do not use `replace = TRUE`. Keep the
 old table and load the new data under another table name.

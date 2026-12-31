@@ -93,24 +93,26 @@ dependencias ya compiladas. En Linux pueden hacer falta bibliotecas del
 sistema; en Debian y Ubuntu suelen ser `libnode-dev`, `libcurl4-openssl-dev` y
 `libssl-dev`. Si falta alguna, el mensaje de instalación indica cuál.
 
-Instala las revisiones exactas con las que se probó este documento:
+Instala estas revisiones exactas. La de `fhirviews` es de desarrollo e incluye la
+corrección del [fallo que devolvía los datos originales](https://github.com/f-slg/fhirviews/pull/54)
+de recursos modificados:
 
 <!-- no-run -->
 ```r
 install.packages(c("remotes", "DBI", "RSQLite", "digest", "jsonlite"))
 
 remotes::install_github("f-slg/fhirviews",
-                        ref = "2772092fa8e075ea5b456e88db337bd081710aec")
+                        ref = "016e58e76aefceccc8623648dcc5727f81ed4320")
 remotes::install_github("f-slg/fhiretl",
                         ref = "499b11e233c09a21c13efea2b0cfe63a7caff3c9")
 ```
 
 Dos avisos sobre versiones:
 
-- Varias revisiones comparten el número 0.0.0.9000. Mientras esta rama no se
-  fusione en `main`, instalar `f-slg/fhiretl` sin `ref` te dará un código
-  anterior, sin `server`, sin comprobación del contenido y sin la protección
-  de claves foráneas.
+- Varias revisiones comparten el número 0.0.0.9000. Las anteriores
+  al 31 de diciembre de 2026 no tienen `server`, ni la comprobación del
+  contenido, ni la protección de claves foráneas. Para repetir un trabajo,
+  instala siempre con `ref`.
 - También funciona con `fhirviews` 0.5.1 de CRAN, pero sin el argumento
   `server` y sin aviso cuando las referencias mezclan varios servidores.
 
@@ -612,7 +614,7 @@ etl_run(archivos, v_glucosa, con, "glucose")$status
 
 Después repite sin `replace`. El `unchanged` confirma que ya está migrada.
 También se probó, fuera de este documento, con una base creada por el código
-de `main` (`89a2773`): dio el mismo mensaje y la misma solución.
+anterior (`89a2773`): dio el mismo mensaje y la misma solución.
 
 Si ya no tienes los archivos de origen, no uses `replace = TRUE`. Conserva la
 tabla vieja y carga los datos nuevos con otro nombre de tabla.
