@@ -8,3 +8,4 @@
 ^CONTRIBUTING\.md$
 ^CITATION\.cff$
 ^data-raw$
+^\.git$

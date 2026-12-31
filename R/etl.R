@@ -27,6 +27,16 @@
       startsWith(table, "sqlite_") || startsWith(table, "fhiretl_")) {
     .abort_etl("input", "Use a non-reserved lowercase table identifier (1-63 characters).")
   }
+  # SQLite resolves unqualified names in temp before main. A temporary
+  # object must never stand in for a table managed in the main database.
+  shadow <- .safe(DBI::dbGetQuery(con, paste(
+    "SELECT 1 FROM sqlite_temp_master WHERE type IN ('table', 'view')",
+    "AND name COLLATE NOCASE IN (?, ?, ?) LIMIT 1"),
+    params = list(table, .state_table, .stage_table)),
+    "input", "Could not inspect temporary SQLite objects.")
+  if (nrow(shadow)) {
+    .abort_etl("input", "A temporary SQLite object shadows a managed or reserved name.")
+  }
   invisible(NULL)
 }
 
@@ -63,53 +73,22 @@
         "input", "Could not hash a local input file.")
 }
 
-# Only actual JSON resource objects are passed to the upstream evaluator.
-# In particular a JSON string or array of strings must never be interpreted
-# as a file name by an upstream input parser. Bundle unpacking is not
-# part of this adapter's contract.
-.preflight <- function(paths, batch_size) {
-  count <- 0
-  for (i in seq_along(paths)) {
-    scan_one <- function(path) {
-      source <- if (grepl("\\.gz$", path, ignore.case = TRUE)) {
-        gzfile(path, "rt")
-      } else file(path, "rt")
-      on.exit(close(source), add = TRUE)
-      offset <- 0
-      repeat {
-        # Marks UTF-8 without converting, so any session locale works.
-        # Without skipNul, the text after a NUL byte is dropped in silence.
-        lines <- readLines(source, n = batch_size, warn = FALSE, encoding = "UTF-8",
-                           skipNul = TRUE)
-        if (!length(lines)) break
-        for (j in seq_along(lines)) {
-          txt <- lines[[j]]
-          if (!validUTF8(txt)) {
-            .abort_etl("input", "Invalid UTF-8 input.",
-                       line = offset + j, file_index = i)
-          }
-          if (!nzchar(trimws(txt))) next
-          # fromJSON() would open a line that is a file path or a URL.
-          resource <- tryCatch(jsonlite::parse_json(txt),
-                               error = function(e) NULL)
-          kind <- if (is.list(resource)) resource[["resourceType"]] else NULL
-          if (!startsWith(trimws(txt), "{") ||
-              !is.character(kind) || length(kind) != 1L ||
-              is.na(kind) || !grepl("^[A-Z][A-Za-z0-9]*$", kind) ||
-              identical(kind, "Bundle")) {
-            .abort_etl("input", "Each nonblank line must be a JSON FHIR resource object (not a Bundle).",
-                       line = offset + j, file_index = i)
-          }
-          count <<- count + 1
-        }
-        offset <- offset + length(lines)
-      }
-    }
-    .safe(withCallingHandlers(scan_one(paths[[i]]), warning = function(w) {
-      .abort_etl("input", "Input could not be read without warnings.", file_index = i)
-    }), "input", "Could not scan a local NDJSON file.")
+# Explicitly scoped joins require the server-aware batch API. The package
+# version alone cannot distinguish development branches with different APIs.
+.reference_scope <- function(server, evaluator) {
+  if (is.null(server)) return(NULL)
+  if (!"servidor" %in% names(formals(evaluator))) {
+    .abort_etl("input", "The installed fhirviews cannot scope references. Install a version with server support.")
   }
-  count
+  if (!is.character(server) || !length(server) || anyNA(server) ||
+      any(!grepl("^https?://[^/?#@[:space:][:cntrl:]]+(/[^?#[:space:][:cntrl:]]*)?$",
+                 server, ignore.case = TRUE)) || any(grepl("\\", server, fixed = TRUE))) {
+    .abort_etl("input", "Supply one or more HTTP(S) base URLs for the same FHIR server.")
+  }
+  # Match fhirviews normalization without exposing addresses in the checkpoint.
+  bases <- sub("/+$", "", enc2utf8(unname(server)))
+  bases <- sub("^([^:]+://[^/]+)", "\\L\\1", bases, perl = TRUE)
+  sort(unique(bases), method = "radix")
 }
 
 # Contract is independent of later batch composition. Only flat scalar
@@ -181,7 +160,10 @@
   if (!is.list(m) || !identical(m$run_id, x$run_id[[1L]]) ||
       !identical(m$table, table) || !is.numeric(m$rows) ||
       length(m$rows) != 1L || is.na(m$rows) || !is.finite(m$rows) ||
-      m$rows < 0 || !is.character(m$columns)) {
+      m$rows < 0 || m$rows != floor(m$rows) ||
+      !is.character(m$columns) || !length(m$columns) || anyNA(m$columns) ||
+      anyDuplicated(tolower(m$columns)) || !is.character(m$fhir_types) ||
+      length(m$fhir_types) != length(m$columns) || anyNA(m$fhir_types)) {
     .abort_etl("checkpoint", "Checkpoint contents are incompatible.")
   }
   m
@@ -205,10 +187,13 @@
         paste0("CASE typeof(", x, ") WHEN 'real' THEN ", x, " ELSE 0.0 END")
       })
   }))
-  # NOT INDEXED keeps the scan in rowid order whatever indexes were added.
+  # NOT INDEXED alone does not guarantee order. SQLite can reverse
+  # unordered scans. Use an unshadowed alias for the physical row id.
+  aliases <- setdiff(c("_rowid_", "rowid", "oid"), tolower(names(sql_types)))
+  if (!length(aliases)) .abort_etl("schema", "No unambiguous SQLite row identifier.")
   rows <- DBI::dbSendQuery(con, paste0(
     "SELECT ", paste0(exprs, " AS c", seq_along(exprs), collapse = ", "),
-    " FROM ", .quote(con, name), " NOT INDEXED"))
+    " FROM ", .quote(con, name), " NOT INDEXED ORDER BY ", aliases[[1L]]))
   on.exit(DBI::dbClearResult(rows))
   sha <- digest::digest(paste(names(sql_types), collapse = "\n"),
                         algo = "sha256", serialize = FALSE)
@@ -225,11 +210,50 @@
 }
 
 .assert_active <- function(con, table, m) {
-  if (!.exists(con, table) ||
-      !identical(DBI::dbListFields(con, table), unname(m$columns)) ||
+  schema <- DBI::dbGetQuery(con, paste(
+    "SELECT name, type, hidden FROM pragma_table_xinfo(?, 'main')",
+    "WHERE EXISTS (SELECT 1 FROM main.sqlite_master",
+    "WHERE type = 'table' AND name = ? COLLATE NOCASE) ORDER BY cid"),
+    params = list(table, table))
+  if (any(schema$hidden != 0) || !identical(schema$name, unname(m$columns)) ||
+      !identical(toupper(schema$type), unname(.sql_types(m$fhir_types))) ||
       !isTRUE(as.numeric(.row_count(con, table)) == m$rows)) {
     .abort_etl("checkpoint", "Managed table is missing or does not match its checkpoint; refusing automatic repair.")
   }
+}
+
+# Replacing a table requires a DROP. With foreign_keys enabled this can
+# delete rows in a different table via ON DELETE CASCADE. With it disabled
+# it can leave dangling references. The old checkpoint is also deleted
+# during replacement, so both names need the same protection.
+.assert_replaceable <- function(con, table) {
+  dependent <- DBI::dbGetQuery(con, paste(
+    "SELECT 1 FROM main.sqlite_master AS s",
+    "JOIN pragma_foreign_key_list(s.name, 'main') AS fk",
+    "WHERE s.type = 'table' AND fk.\"table\" COLLATE NOCASE IN (?, ?) LIMIT 1"),
+    params = list(table, .state_table))
+  if (nrow(dependent)) {
+    .abort_etl("checkpoint", "Cannot replace a table referenced by a foreign key.")
+  }
+}
+
+# SQLite can rename a new table under an old view even when the new
+# columns no longer satisfy the view. Compile, but never run, each view.
+# An unrelated view which was already broken must not block replacement.
+.view_compiles <- function(con, name) {
+  tryCatch({
+    DBI::dbGetQuery(con, paste("EXPLAIN SELECT * FROM", name, "LIMIT 0"))
+    TRUE
+  }, error = function(e) FALSE)
+}
+
+.working_views <- function(con) {
+  views <- DBI::dbGetQuery(con, paste(
+    "SELECT 'main' AS db, name FROM main.sqlite_master WHERE type = 'view'",
+    "UNION ALL SELECT 'temp', name FROM sqlite_temp_master WHERE type = 'view'"))
+  if (!nrow(views)) return(character())
+  names <- paste0(views$db, ".", .quote(con, views$name))
+  names[vapply(names, function(x) .view_compiles(con, x), logical(1))]
 }
 
 .assert_content <- function(con, table, m) {
@@ -256,10 +280,11 @@ etl_checkpoint <- function(con, table) {
 #' @param table Lowercase managed destination table.
 #' @param batch_size Maximum physical input lines read per batch.
 #' @param replace Logical; permit atomic replacement of a different, fhiretl-managed snapshot.
+#' @param server Optional HTTP(S) base URL or aliases of one source server.
 #' @return List with status (committed or unchanged) and manifest.
 #' @export
 etl_run <- function(files, view, con, table, batch_size = 10000L,
-                    replace = FALSE) {
+                    replace = FALSE, server = NULL) {
   .check_target(con, table)
   if (!is.numeric(batch_size) || length(batch_size) != 1L ||
       is.na(batch_size) || !is.finite(batch_size) || batch_size < 1 ||
@@ -269,6 +294,11 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
   if (!is.logical(replace) || length(replace) != 1L || is.na(replace)) {
     .abort_etl("input", "replace must be TRUE or FALSE.")
   }
+  evaluator <- fhirviews::vista_ejecutar_lotes
+  scope <- .reference_scope(server, evaluator)
+  scope_sha <- if (!is.null(scope)) {
+    digest::digest(paste(scope, collapse = "\n"), algo = "sha256", serialize = FALSE)
+  }
   paths <- .paths(files)
   hashes <- .identities(paths)
   v <- .safe(fhirviews::vista_leer(view), "schema", "Invalid ViewDefinition.")
@@ -277,15 +307,27 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
                      "schema", "Could not serialize ViewDefinition.")
   view_sha <- digest::digest(enc2utf8(view_json), algo = "sha256", serialize = FALSE)
   engine <- as.character(utils::packageVersion("fhirviews"))
+  # Different development commits may share a version and formals but
+  # implement different key resolution in the JavaScript evaluator.
+  js <- system.file("js", "fhirviews.js", package = "fhirviews")
+  js_sha <- if (nzchar(js)) {
+    .safe(digest::digest(file = js, algo = "sha256"), "input",
+          "Could not identify the installed reference evaluator.")
+  }
   version <- as.character(utils::packageVersion("fhiretl"))
   adapter <- as.character(utils::packageVersion("RSQLite"))
+  zone <- .session_zone()
+  # Never reuse a snapshot accepted by the old, permissive input reader.
+  input_policy <- "ndjson-v2"
   identity <- jsonlite::toJSON(list(
+    input_policy = input_policy, reference_server_sha256 = scope_sha,
+    server_aware = "servidor" %in% names(formals(evaluator)),
     format = 1L, files = as.list(hashes), view_sha256 = view_sha,
     resource = v$resource, table = table, fhirviews = engine,
-    fhiretl = version, sqlite_adapter = adapter,
+    evaluator_js_sha256 = js_sha, fhiretl = version, sqlite_adapter = adapter,
     batch_size = as.integer(batch_size),
     # Dates without a zone are compared in the zone of the session.
-    timezone = .session_zone()), auto_unbox = TRUE)
+    timezone = zone), auto_unbox = TRUE, null = "null")
   run_id <- digest::digest(enc2utf8(as.character(identity)),
                            algo = "sha256", serialize = FALSE)
 
@@ -317,13 +359,15 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
     if (!replace) {
       .abort_etl("checkpoint", "A different managed snapshot exists; set replace = TRUE to replace it atomically.")
     }
+    .safe(.assert_replaceable(con, table), "checkpoint",
+          "Could not verify foreign key dependencies.")
   } else if (.exists(con, table)) {
     .abort_etl("checkpoint", "Destination exists without a fhiretl checkpoint; refusing to overwrite.")
   }
   if (.exists(con, .stage_table)) {
     .abort_etl("staging", "Reserved staging table already exists; refusing to overwrite.")
   }
-  input_count <- .preflight(paths, batch_size)
+  input_count <- .preflight(paths)
   .safe(DBI::dbCreateTable(con, .stage_table, fields = .sql_types(column_types)),
         "staging", "Could not create typed staging table.")
 
@@ -346,15 +390,27 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
     num_blocks <<- block
     invisible(NULL)
   }
+  args <- list(paths, v, consume, tamano_lote = batch_size, estricto = TRUE)
+  if (!is.null(scope)) args$servidor <- scope
+  external <- FALSE
   totals <- tryCatch(
-    fhirviews::vista_ejecutar_lotes(paths, v, consume,
-                                   tamano_lote = batch_size, estricto = TRUE),
+    withCallingHandlers(do.call(evaluator, args),
+      fhirviews_aviso_servidores = function(w) {
+        if (is.null(scope)) {
+          .abort_etl("transform", "References span multiple servers. Set server to the source base URL before joining keys.")
+        }
+        external <<- TRUE
+        invokeRestart("muffleWarning")
+      }),
     error = function(e) {
       if (inherits(e, "fhiretl_error")) stop(e)
       block <- if (inherits(e, "fhirviews_error_lotes")) e$bloque else NULL
       .abort_etl("transform", "Input or strict ViewDefinition evaluation failed; load rolled back.", block)
     }
   )
+  if (external) {
+    warning("References to other servers have no local key.", call. = FALSE)
+  }
   if (!isTRUE(as.numeric(totals$recursos) == input_count) ||
       !isTRUE(as.numeric(totals$filas) == rows_written) ||
       !isTRUE(as.numeric(.row_count(con, .stage_table)) == rows_written)) {
@@ -368,6 +424,9 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
                        "reconcile", "Could not hash the staged rows.")
 
   manifest <- list(format = 1L, run_id = run_id, table = table,
+                   input_policy = input_policy, timezone = zone,
+                   server_aware = "servidor" %in% names(formals(evaluator)),
+                   reference_server_sha256 = scope_sha,
                    resource = v$resource, source_sha256 = unname(hashes),
                    view_sha256 = view_sha, columns = names(column_types),
                    fhir_types = unname(column_types),
@@ -375,7 +434,8 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
                    resources = as.numeric(totals$recursos),
                    rows = as.numeric(rows_written),
                    content_sha256 = content_sha, blocks = as.integer(num_blocks),
-                   fhirviews_version = engine, fhiretl_version = version,
+                   fhirviews_version = engine, evaluator_js_sha256 = js_sha,
+                   fhiretl_version = version,
                    sqlite_adapter_version = adapter,
                    committed_at_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
   legacy <- .safe(DBI::dbGetQuery(con, "PRAGMA legacy_alter_table")[[1L]],
@@ -384,17 +444,32 @@ etl_run <- function(files, view, con, table, batch_size = 10000L,
               silent = TRUE), add = TRUE)
   # Publish data and checkpoint atomically. SQLite DDL is transactional.
   .safe({
+    views <- if (!is.null(previous) &&
+                 !identical(previous$columns, manifest$columns)) .working_views(con)
     # Otherwise RENAME fails while a user's SQL view names the dropped table.
     DBI::dbExecute(con, "PRAGMA legacy_alter_table = ON")
     if (!is.null(previous)) DBI::dbRemoveTable(con, table)
     DBI::dbExecute(con, paste("ALTER TABLE", .quote(con, .stage_table),
                               "RENAME TO", .quote(con, table)))
+    for (name in views) {
+      if (!.view_compiles(con, name)) {
+        .abort_etl("publish", "Replacement would invalidate an existing SQL view.")
+      }
+    }
     DBI::dbExecute(con, paste0("DELETE FROM ", .quote(con, .state_table),
                               " WHERE target = ?"), params = list(table))
+    encoded <- as.character(jsonlite::toJSON(manifest, auto_unbox = TRUE,
+                                             null = "null", digits = NA))
     DBI::dbExecute(con, paste0("INSERT INTO ", .quote(con, .state_table),
                               " (target, run_id, manifest_json, format) VALUES (?, ?, ?, 1)"),
-                   params = list(table, run_id, as.character(jsonlite::toJSON(
-                     manifest, auto_unbox = TRUE, null = "null", digits = NA))))
+                   params = list(table, run_id, encoded))
+    # A trigger can silently ignore an insert or discard its result.
+    stored <- DBI::dbGetQuery(con, paste0("SELECT manifest_json FROM ", .quote(con, .state_table),
+                              " WHERE target = ? AND run_id = ? AND format = 1"),
+                              params = list(table, run_id))
+    if (!identical(stored$manifest_json, encoded)) {
+      .abort_etl("publish", "Checkpoint was not stored as expected.")
+    }
     .assert_active(con, table, manifest)
     DBI::dbCommit(con)
   }, "publish", "Could not publish data and checkpoint; load rolled back.")

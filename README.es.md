@@ -4,7 +4,46 @@
 
 [English](README.md) · [Hoja de ruta](ROADMAP.md) · [Seguridad](SECURITY.md) · [Licencia MIT](LICENSE.md) · [Matriz de capacidades de los seis paquetes](https://github.com/f-slg/fhiretl/blob/acf89d0b50701b246f55e9006196b5647bbcca2d/docs/SIX-PACKAGE-CAPABILITY-MATRIX.md)
 
-> **Estado: propuesta estable 0.2.0 preparada, no enviada.** La rama principal sigue siendo la implementación inicial 0.0.0.9000. Las capacidades descritas a continuación corresponden a candidatos identificados por SHA, no a una instalación sin fijar versión desde main. No se ha publicado ni enviado a CRAN, ni se afirma certificación clínica, institucional o respaldo de HL7.
+> **Esta rama de desarrollo usa 0.0.0.9000.** Carga en SQLite una
+> copia completa de archivos NDJSON locales. El candidato histórico **0.2.0**
+> y los adaptadores experimentales descritos más abajo corresponden a otras
+> revisiones. Comprueba el commit antes de depender de una función.
+
+## Probar una carga local
+
+Con DBI, RSQLite y fhirviews instalados, este ejemplo carga tres pacientes
+sintéticos en una base en memoria. Repetir la operación conserva las filas
+y el punto de control.
+
+```r
+library(fhiretl)
+local({
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  f <- system.file("extdata", "patients.ndjson", package = "fhiretl", mustWork = TRUE)
+  v <- system.file("extdata", "patients-view.json", package = "fhiretl", mustWork = TRUE)
+  first <- etl_run(f, v, con, "patients")
+  again <- etl_run(f, v, con, "patients")
+  checkpoint <- etl_checkpoint(con, "patients")
+  stopifnot(first$status == "committed", again$status == "unchanged",
+            checkpoint$rows == 3L, checkpoint$input_policy == "ndjson-v2",
+            identical(first$manifest$run_id, again$manifest$run_id))
+})
+```
+
+Antes de migrar una carga anterior, revisa los archivos de origen,
+las tablas dependientes y los índices. La política de entrada `ndjson-v2`
+exige indicar `replace = TRUE` una vez para renovar un punto de control
+anterior. Una clave foránea hacia la tabla impide sustituirla. Un cambio
+de columnas que invalide una vista SQL revierte la operación. Tras una
+sustitución correcta, vuelve a crear los índices y disparadores que necesites.
+
+Para extraer claves de referencia, usa `server` en `etl_run()` con una
+versión de fhirviews que admita ese argumento. Procesa cada origen por
+separado. Las referencias a otros servidores devuelven claves ausentes y
+un aviso. El punto de control guarda una huella del origen indicado y otra
+del evaluador JavaScript cuando está disponible. Consulta los límites y
+requisitos en `?etl_run`.
 
 ## Mapa de evidencia actual (26 de diciembre de 2026)
 
