@@ -1,0 +1,76 @@
+name: Stable ETL explicit corrective fhirviews 0.6.0 preflight
+on:
+  push:
+    branches: ['preflight/cran-fhiretl-0.2.0-views060']
+    paths: ['R/**','man/**','tests/**','.github/workflows/stable-views060-preflight.yaml','tools/**']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      _R_CHECK_CRAN_INCOMING_REMOTE_: 'false'
+      _R_CHECK_FORCE_SUGGESTS_: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: f-slg/fhirviews
+          ref: 364106e780db7719f5d8e84be09b21ceddd60be9
+          path: qa-sources/fhirviews
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: f-slg/fhircore
+          ref: af19c2e66c9910ada47d05b273dc464cea5b518f
+          path: qa-sources/fhircore
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: f-slg/fhirbuild
+          ref: 5daf912fe55df48e7f20b7c8cda103540d83495c
+          path: qa-sources/fhirbuild
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Stage declared dependencies and previous ordinary baseline outside isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo env "JAVA_HOME=$JAVA_HOME" "$(command -v R)" CMD javareconf
+          mkdir "$RUNNER_TEMP/fhiretl-baseline051"
+          Rscript -e 'install.packages(c("remotes","DBI","digest","jsonlite","RSQLite","mongolite","httr2","rJava","RJDBC","xml2","testthat","cli","rlang","V8","knitr","rmarkdown")); remotes::install_version("fhirviews",version="0.5.1",upgrade="never",lib=commandArgs(TRUE)[1]); d<-packageDescription("fhirviews",lib.loc=commandArgs(TRUE)[1]); stopifnot(d$Version=="0.5.1",is.null(d$RemoteSha),is.null(d$GithubSHA1))' "$RUNNER_TEMP/fhiretl-baseline051"
+      - name: Fetch exact R5 base model bytes outside ordinary check
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fhiretl-r5-model"
+          mkdir -p "$root/definitions"
+          curl -fsSL --max-time 120 --max-filesize 104857600 --proto '=https' --proto-redir '=https' -H 'FHIR-Package-Download: tarball' https://packages2.fhir.org/packages/hl7.fhir.r5.core/5.0.0 -o "$root/r5.tgz"
+          printf '%s  %s\n' 74b27cd1bfce9e80eaceac431edf230b0945a443564fbf5512f82e5fa50a80d4 "$root/r5.tgz" | sha256sum -c -
+          PYTHONPATH="$PWD/qa-sources/fhircore/tools" python3 -c 'import pathlib,sys;from model_inventory import extract_selected;extract_selected(pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2]))' "$root/r5.tgz" "$root/definitions"
+          rm "$root/r5.tgz"
+      - name: Ordinary source builds, both exact release lanes, offline as-cran check
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          host="$(readlink /proc/self/ns/net)"
+          sudo unshare --net --fork -- bash -c '
+            set -euo pipefail
+            [[ "$(readlink /proc/self/ns/net)" != "$1" ]]
+            [[ "$(ip -o link show | awk -F"[: ]+" '\''{print $2}'\'')" == lo ]]
+            [[ -z "$(ip -o route show)" && -z "$(ip -6 -o route show)" ]]
+            echo "Verified isolated stable release build, check and previews: loopback only, no routes"
+            shift
+            user="$1"; shift
+            exec runuser -u "$user" -- env PATH="$1" HOME="$2" R_LIBS_USER="$3" JAVA_HOME="$4" LANG=C.UTF-8 TZ=UTC _R_CHECK_CRAN_INCOMING_REMOTE_=false _R_CHECK_FORCE_SUGGESTS_=true bash "$5/tools/stable-views060-preflight.sh" "$5" "$6"
+          ' _ "$host" "$USER" "$PATH" "$HOME" "${R_LIBS_USER:-}" "$JAVA_HOME" "$root" "$RUNNER_TEMP"

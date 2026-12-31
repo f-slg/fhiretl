@@ -1,0 +1,66 @@
+name: MySQL Community source integration
+on:
+  push:
+    branches:
+      - experiment/mysql-source
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "0b63846e376386d972b1b949d51a46e2ad242637"
+      FHIRETL_MYSQL_TEST: "1"
+      R_KEEP_PKG_SOURCE: "yes"
+    services:
+      mysql:
+        image: mysql:8.4.5@sha256:679e7e924f38a3cbb62a3d7df32924b83f7321a602d3f9f967c01b3df18495d6
+        env:
+          MYSQL_ROOT_PASSWORD: synthetic-root
+          MYSQL_DATABASE: fixture
+          MYSQL_USER: fixture
+          MYSQL_PASSWORD: synthetic-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact fhirviews candidate and local test dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
+                             "jsonlite", "RSQLite", "mongolite", "httr2", "RMariaDB", "testthat"))
+          expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
+          remotes::install_github("f-slg/fhirviews", ref = expected,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got <- utils::packageDescription("fhirviews")$RemoteSha
+          stopifnot(identical(got, expected))
+          cat("Pinned fhirviews version:", as.character(packageVersion("fhirviews")),
+              "SHA:", got, "\n")
+          expected_build <- Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA")
+          remotes::install_github("f-slg/fhirbuild", ref = expected_build,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got_build <- utils::packageDescription("fhirbuild")$RemoteSha
+          stopifnot(identical(got_build, expected_build))
+          cat("Pinned fhirbuild version:", as.character(packageVersion("fhirbuild")),
+              "SHA:", got_build, "\n")
+      - name: Install and verify isolated MySQL Community source
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/mysql-preview.R

@@ -15,8 +15,7 @@
     Addresses are used locally to match references.}
 }
 \value{A list containing status (committed or unchanged) and a provenance manifest.}
-\description{
-Delegates strict batched ViewDefinition evaluation to fhirviews and stages
+\description{Delegates strict batched ViewDefinition evaluation to fhirviews and stages
 the rows in a SQLite transaction. Data and the current checkpoint are published
 together; any failure rolls back the load. An identical committed input,
 view, table, version and batch size returns unchanged. This is snapshot
@@ -25,7 +24,8 @@ replacement rather than incremental resource upsert.
 \details{
 The reader accepts UTF-8 NDJSON with LF or CRLF, an optional initial UTF-8
 byte order mark and an optional final newline. Each nonblank line must hold
-one resource object. Duplicate object names, raw or escaped NUL, unpaired
+one resource object of a known FHIR R4 type; \code{Bundle}, \code{Binary},
+\code{Parameters} and unknown types are rejected. Duplicate object names, raw or escaped NUL, unpaired
 surrogates, more than 128 levels of nested objects and arrays, and lines over
 16 MiB of decompressed bytes (excluding LF) are rejected. Error fields
 \code{file_index} and \code{line} locate rejected records where possible.

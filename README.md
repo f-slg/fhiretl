@@ -4,10 +4,12 @@
 
 [Español](README.es.md) · [Technical evidence](docs/EVIDENCE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [News](NEWS.md) · [MIT license](LICENSE.md)
 
-> **Development version 0.0.0.9000. Not on CRAN.** Tested only with
+> **Version 0.2.0, in preparation. Not on CRAN.** Tested only with
 > fictitious data. Do not use it with real patient data or in clinical
 > production. This document describes the code in this same revision, which
-> exports two functions: `etl_run()` and `etl_checkpoint()`.
+> exports nine functions. The two main ones are `etl_run()` and
+> `etl_checkpoint()`; the other seven are
+> [experimental previews](#functions-added-in-020).
 
 ## Contents
 
@@ -88,13 +90,14 @@ its dependencies do.
 | `digest` | SHA-256 hashes |
 | `jsonlite` | Reading JSON |
 | `fhirviews` (0.5.1 or later) | Evaluates the ViewDefinition |
+| `fhirbuild`, `fhircore`, `mongolite`, `httr2` | Optional: only for some of the [functions added in 0.2.0](#functions-added-in-020) |
 
 `fhirviews` uses `V8` and `httr2`. On Windows and macOS, CRAN usually offers
 those dependencies already compiled. Linux may need system libraries; on
 Debian and Ubuntu they are usually `libnode-dev`, `libcurl4-openssl-dev` and
 `libssl-dev`. If one is missing, the installation message says which.
 
-Install these exact revisions. The one of `fhirviews` is a development revision and
+The revision of `fhirviews` is the future 0.7.0. It has `server` and
 includes the fix of the [bug that gave back the original data](https://github.com/f-slg/fhirviews/pull/54)
 of changed resources:
 
@@ -103,17 +106,18 @@ of changed resources:
 install.packages(c("remotes", "DBI", "RSQLite", "digest", "jsonlite"))
 
 remotes::install_github("f-slg/fhirviews",
-                        ref = "016e58e76aefceccc8623648dcc5727f81ed4320")
-remotes::install_github("f-slg/fhiretl",
-                        ref = "499b11e233c09a21c13efea2b0cfe63a7caff3c9")
+                        ref = "3a61359b9fabc496bf7598023e542409aec85cf7")
+remotes::install_github("f-slg/fhiretl", upgrade = "never")
+
+# Optional, for the previews:
+remotes::install_github(c("f-slg/fhircore", "f-slg/fhirbuild"), upgrade = "never")
 ```
 
 Two warnings about versions:
 
-- Several revisions share the number 0.0.0.9000. Those from before
-  31 December 2026 do not have `server`, the content check or the foreign key
-  protection. To repeat a job, always install with `ref`.
-- It also works with `fhirviews` 0.5.1 from CRAN, but without the `server`
+- Several commits share the number 0.2.0 until it is published. To repeat a
+  job, always install with `ref = "<commit-sha>"`.
+- It also works with `fhirviews` 0.5.1, from CRAN, and with 0.6.0, but without the `server`
   argument and with no notice when references mix several servers.
 
 Check that it worked:
@@ -126,8 +130,7 @@ library(fhiretl)
 #> [1] TRUE
 ```
 
-The first `TRUE` confirms that you have this revision of `fhiretl` or a later
-one. The second says that your `fhirviews` supports `server`. If the second is
+The first `TRUE` confirms that your `fhiretl` has `server`. The second says that your `fhirviews` supports `server`. If the second is
 `FALSE`, you can use the package without that argument.
 
 ## First steps
@@ -562,6 +565,10 @@ answer `unchanged`.
 
 ## Migrating from earlier loads
 
+Version 0.2.0 reads the files with new rules, so loads made with an earlier one
+ask for `replace = TRUE` **once**. If the table already has a content hash, the
+package checks it before replacing. If it does not, follow this section.
+
 Databases created with old revisions did not store the content hash. Without
 it, there is no way to know whether someone edited the table, so the package
 stops and asks you to load it again **once**.
@@ -628,6 +635,8 @@ DBI::dbDisconnect(con)
 |---|---|---|
 | [`etl_run()`](#etl_run) | Loads NDJSON into a SQLite table | Yes, in the database you give it |
 | [`etl_checkpoint()`](#etl_checkpoint) | Reads the record of a managed table | No |
+
+The other seven are in [Functions added in 0.2.0](#functions-added-in-020).
 
 ### `etl_run()`
 
@@ -714,6 +723,265 @@ is.null(etl_checkpoint(con, "does_not_exist"))
 DBI::dbDisconnect(con)
 ```
 
+### Functions added in 0.2.0
+
+These seven go the other way: they read a table from a database and show the
+FHIR resources that would come out of it. **They are previews**: they save
+nothing and send nothing to a real server.
+
+| Function | What it does | Needs |
+|---|---|---|
+| [`etl_stream_dbi()`](#etl_stream_dbi) | Reads a `SELECT` in blocks | The DBI driver of your database |
+| [`etl_preview_fhir()`](#etl_preview_fhir) | Builds R4 resources from a `SELECT` | `fhirbuild` |
+| [`etl_preview_mongo()`](#etl_preview_mongo) | The same, from a MongoDB collection | `fhirbuild`, `mongolite` |
+| [`etl_preview_structural()`](#etl_preview_structural) | `Patient` or `Observation` in DSTU2, STU3, R4B, R5 or R6 | `fhirbuild`, `fhircore` and the official model |
+| [`etl_transaction_preview()`](#etl_transaction_preview) | Reviews a transaction `Bundle` before sending it | `httr2`, only with `execute = TRUE` |
+| [`etl_source_registry()`](#etl_source_registry-and-etl_source_plan) | Lists 32 sources and what has been tested of each | — |
+| [`etl_source_plan()`](#etl_source_registry-and-etl_source_plan) | Shows the entry of one source | — |
+
+Those that read data or send something start in test mode: with
+`dry_run = TRUE` (or `execute = FALSE`) they check the arguments and return a
+plan, without running the query.
+
+All the examples in this section use this fictitious table:
+
+```r
+con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+DBI::dbWriteTable(con, "people", data.frame(
+  code = c("p1", "p2", "p3"),
+  sex  = c("female", "male", "female"),
+  born = c("1980-01-02", "1990-07-15", "2001-11-30")))
+```
+
+#### `etl_stream_dbi()`
+
+Passes each block of rows to your function (`callback`). It does not keep the
+rows.
+
+```r
+query <- "SELECT code, sex FROM people WHERE born >= ? ORDER BY code"
+plan <- etl_stream_dbi(con, query, params = list("1985-01-01"))
+plan$status
+#> [1] "dry-run"
+
+total <- 0
+result <- etl_stream_dbi(con, query, params = list("1985-01-01"),
+  callback = function(rows, block) total <<- total + nrow(rows),
+  batch_size = 1, dry_run = FALSE)
+result$status
+#> [1] "read"
+c(rows = result$rows, blocks = result$batches, total = total)
+#>   rows blocks  total
+#>      2      2      2
+```
+
+| Argument | What it accepts | Default |
+|---|---|---|
+| `con` | Open DBI connection, with a read-only account | Required |
+| `query` | One `SELECT`, without semicolons. Never text written by third parties. | Required |
+| `params` | List with the value of each placeholder | `list()` |
+| `callback` | Function that receives the block and its number | `NULL` |
+| `batch_size` | Maximum rows per block | `1000L` |
+| `max_rows` | If the query gives more rows, it stops with an error | `100000L` |
+| `dry_run` | `TRUE` returns the plan without running the query | `TRUE` |
+| `strategy` | `"dbi-bind"`, or `"h2-rjdbc"` for the exact tested H2 | `"dbi-bind"` |
+
+If it fails halfway, it does not undo what your `callback` has already done.
+Checking that the text starts with `SELECT` does not make a query safe: a
+`SELECT` can call functions that write.
+
+#### `etl_preview_fhir()`
+
+Each row gives one resource. The mapping is made with
+`fhirbuild::build_mapping()`.
+
+```r
+mapping <- fhirbuild::build_mapping("Patient",
+  fields = c(id = "code", gender = "sex", birthDate = "born"))
+query <- "SELECT code, sex, born FROM people ORDER BY code"
+
+first <- etl_preview_fhir(con, query, mapping, dry_run = FALSE,
+                          include_bundle = TRUE)
+first$status
+#> [1] "offline-preview"
+first$manifest$resources
+#> [1] 3
+bundle <- jsonlite::fromJSON(first$bundle_json, simplifyVector = FALSE)
+str(bundle$entry[[1]]$resource)
+#> List of 4
+#>  $ resourceType: chr "Patient"
+#>  $ id          : chr "p1"
+#>  $ gender      : chr "female"
+#>  $ birthDate   : chr "1980-01-02"
+```
+
+Keep `manifest` and pass it as `previous` next time to find out whether
+something changed:
+
+```r
+again <- etl_preview_fhir(con, query, mapping, dry_run = FALSE,
+                          previous = first$manifest)
+again$reconciliation
+#> [1] "identical"
+
+changed <- DBI::dbExecute(con, "UPDATE people SET sex = 'other' WHERE code = 'p2'")
+etl_preview_fhir(con, query, mapping, dry_run = FALSE,
+                 previous = first$manifest)$reconciliation
+#> [1] "collection-changed"
+```
+
+| `reconciliation` | Meaning |
+|---|---|
+| `first` | You did not pass `previous` |
+| `identical` | Same resources and same content |
+| `identities-changed` | Resources were added or removed |
+| `collection-changed` | Same resources, different content |
+| `engine-changed` | Same content, different version of `fhirviews` or `fhirbuild` |
+
+A wrong value stops the whole preview. For example, a date that is not a date:
+
+```r
+changed <- DBI::dbExecute(con, "UPDATE people SET born = 'hello' WHERE code = 'p3'")
+error <- tryCatch(etl_preview_fhir(con, query, mapping, dry_run = FALSE),
+                  fhiretl_error = identity)
+c(phase = error$phase, message = conditionMessage(error))
+#>                                      phase
+#>                                  "preview"
+#>                                    message
+#> "Construction or graph validation failed."
+```
+
+| Argument | What it accepts | Default |
+|---|---|---|
+| `con`, `query`, `params`, `strategy` | As in `etl_stream_dbi()`. Always add `ORDER BY`. | |
+| `mapping` | Result of `fhirbuild::build_mapping()` | Required |
+| `batch_size`, `max_rows` | Rows per block and in total | `1000L`, `10000L` |
+| `dry_run` | `TRUE` returns only the plan | `TRUE` |
+| `previous` | `manifest` of an earlier preview | `NULL` |
+| `include_bundle` | `TRUE` adds the JSON in `bundle_json` | `FALSE` |
+| `target_fhir_version` | `"R4"` or `"4.0.1"` | `"R4"` |
+| `byte_limits` | Maximum bytes per field, row, block and in total | 1, 2, 8 and 64 MiB |
+| `expected_engine_shas` | Exact commits required of `fhirviews` and `fhirbuild` | `NULL` |
+
+It keeps all the resources in memory to check the references between them.
+Expect about 1.4 seconds per thousand rows.
+
+#### `etl_preview_mongo()`
+
+Works like the previous one, but reads documents. Declare the type of each
+field: `text`, `oid`, `decimal` or `date`. Absent, null, nested or list fields
+stop the reading. This example needs a MongoDB server and was not run for this
+document:
+
+<!-- no-run -->
+```r
+people <- mongolite::mongo("people", url = "mongodb://127.0.0.1")
+etl_preview_mongo(people,
+  columns = c(code = "text", sex = "text", born = "text"),
+  mapping = mapping, query = "{}", dry_run = FALSE)
+```
+
+#### `etl_preview_structural()`
+
+Builds `Patient` or `Observation`, with a few fields, in versions other than
+R4. It checks each resource against the official model, which you download
+yourself. `source_scope` must start with `demo-`, as a reminder that it is only
+for invented data; that name does not anonymize anything. For the same reason, every `id` must
+start with `DEMO-`.
+
+`engine_mode = "release"` requires these exact versions, installed from a
+source package. If you installed them with `remotes::install_github()`, it
+refuses them, because the installation records a commit. It does not accept the
+development version of `fhirviews` either. In exchange, you do not have to
+write the commits of each package.
+
+This example needs the official R5 model, so it is not run with the rest of
+the document. It was tested separately:
+
+<!-- no-run -->
+```r
+folder <- "hl7.fhir.r5.core/package"  # official R5 model, already extracted
+DBI::dbWriteTable(con, "trial", data.frame(code = "DEMO-1", sex = "female"))
+
+etl_preview_structural(con, "SELECT code, sex FROM trial ORDER BY code",
+  resource = "Patient", fields = c(id = "code", gender = "sex"),
+  target_fhir_version = "5.0.0", model_directory = folder,
+  source_scope = "demo-readme", engine_mode = "release",
+  expected_versions = c(fhirviews = "0.6.0", fhirbuild = "0.2.0",
+                        fhircore = "0.1.0"),
+  expected_model_manifest =
+    "sha256:f5f9b92e2c9556f82891795bf0d18b870019a4e296ea8b3d456efd440f95b2e1",
+  dry_run = FALSE, include_resources = TRUE)$resource_json
+#> [1] "{\"resourceType\":\"Patient\",\"id\":\"DEMO-1\",\"gender\":\"female\"}"
+```
+
+`expected_model_manifest` is the fingerprint of the model. The one above is that
+of R5 5.0.0. To see that of another version, use
+`fhirbuild::build_core_model(folder, version)$manifest_fingerprint`.
+
+| Version | `target_fhir_version` | Extra `Observation` fields |
+|---|---|---|
+| DSTU2 | `"1.0.2"` | `comments` |
+| STU3 | `"3.0.2"` | `comment`, `valueBoolean` |
+| R4B | `"4.3.0"` | `valueBoolean`, `valueInteger` |
+| R5 | `"5.0.0"` | The above, `subject.reference`, `effectiveDateTime` |
+| R6 (draft) | `"6.0.0-snapshot1"` | `valueBoolean`, `valueInteger`, `organizer`, `statusReason.text` |
+
+`Patient` always accepts `id`, `active`, `gender` and `birthDate`. All versions
+of `Observation` accept `id`, `status`, `code.text` and `valueString`.
+
+#### `etl_transaction_preview()`
+
+Reviews an R4 transaction `Bundle` in which each entry is a `PUT` with
+`ifMatch`, so as not to overwrite a version you have not seen.
+
+```r
+transaction <- '{"resourceType":"Bundle","type":"transaction","entry":[{
+  "fullUrl":"https://server.example/fhir/Patient/p1",
+  "resource":{"resourceType":"Patient","id":"p1","gender":"female"},
+  "request":{"method":"PUT","url":"Patient/p1","ifMatch":"W/\\"1\\""}}]}'
+review <- etl_transaction_preview(transaction, "https://server.example/fhir")
+review$status
+#> [1] "dry-run"
+review$entries
+#> [1] 1
+
+error <- tryCatch(
+  etl_transaction_preview(transaction, "https://server.example/fhir", execute = TRUE),
+  fhiretl_error = identity)
+conditionMessage(error)
+#> [1] "Execution is restricted to a disposable HTTP loopback test service."
+```
+
+With `execute = TRUE` it only sends to a test server on your own computer
+(`http://127.0.0.1:port/...`). There is no way to use it with a real server.
+
+#### `etl_source_registry()` and `etl_source_plan()`
+
+They read a list included in the package. They connect to nothing.
+
+```r
+sources <- etl_source_registry()
+table(sources$status)
+#>
+#>                 planned     verified_db_preview verified_file_analytics
+#>                      23                       8                       1
+sources$source[sources$db_preview_verified]
+#> [1] "sqlite"     "postgresql" "mariadb"    "mysql"      "duckdb"
+#> [6] "clickhouse" "mongodb"    "h2"
+
+plan <- etl_source_plan("oracle")
+plan$status
+#> [1] "planned"
+tryCatch(etl_source_plan("oracle", require_verified = TRUE),
+         error = conditionMessage)
+#> [1] "Source is planned; no synthetic integration evidence yet."
+DBI::dbDisconnect(con)
+```
+
+`verified_db_preview` means that it was tested once, with invented data and one
+specific version of the database. `planned` means that nothing has been tested.
+
 ## How it works and its place in the family
 
 ```mermaid
@@ -737,7 +1005,8 @@ flowchart LR
 | [fhircdm](https://github.com/f-slg/fhircdm) | Synthetic preview of FHIR to OMOP |
 | [fhirsafe](https://github.com/f-slg/fhirsafe) | Pseudonymize resources and measure re-identification risk |
 
-Of all of them, `fhiretl` only needs `fhirviews`.
+`fhiretl` only requires `fhirviews`. The previews also use `fhirbuild` and,
+in one case, `fhircore`.
 
 ## Input and output formats
 
@@ -754,7 +1023,9 @@ One resource per line, in UTF-8. This is the example file in the package:
 LF or CRLF line endings, an initial BOM, blank lines and a last line without a
 line break are accepted. These are rejected:
 
-- lines that are not a JSON object with `resourceType`, and `Bundle`s;
+- lines that are not a JSON object with `resourceType`;
+- types that do not exist in R4, and `Bundle`, `Binary` and `Parameters`, which
+  do not hold one record per line;
 - JSON keys repeated in the same object;
 - invalid UTF-8, null bytes and incomplete Unicode sequences;
 - lines over 16 MiB once decompressed;
@@ -823,7 +1094,7 @@ DBI::dbDisconnect(con)
 | `format` | Version of the record format: `1` |
 | `run_id` | Hash that identifies the load |
 | `table`, `resource` | Target table and resource type of the view |
-| `input_policy` | Reading rules: `"ndjson-v2"` |
+| `input_policy` | Reading rules: `"ndjson-v3"` |
 | `timezone` | Time zone of the session |
 | `server_aware` | Whether the installed `fhirviews` supports `server` |
 | `reference_server_sha256` | Hash of the `server` addresses, or `NULL` |
@@ -835,6 +1106,8 @@ DBI::dbDisconnect(con)
 | `content_sha256` | Hash of the saved rows |
 | `fhirviews_version`, `fhiretl_version`, `sqlite_adapter_version` | Versions used |
 | `evaluator_js_sha256` | Hash of the JavaScript file of `fhirviews` |
+| `fhirviews_git_sha` | Commit of `fhirviews`, if the installation recorded it |
+| `decimal_storage` | Reminder that `decimal` is stored as a 64-bit number |
 | `committed_at_utc` | Date and time of the load, in UTC |
 
 `resources` counts **all** lines with a resource, including those of other
@@ -852,13 +1125,15 @@ really provoked in order to write it.
 | `input` | `Use a non-reserved lowercase table identifier (1-63 characters).` | Name with capitals, spaces or a reserved prefix | Use something like `lab_results` |
 | `input` | `batch_size must be a positive integer.` | `0`, a decimal or `NA` | Use an integer, such as `5000` |
 | `input` | `replace must be TRUE or FALSE.` | `NA` or another value | Use `TRUE` or `FALSE` |
-| `input` | `Each nonblank line must be a JSON FHIR resource object (not a Bundle).` | Broken JSON, a resource spread over several lines, or a `Bundle` | Look at `line` and `file_index`; write one resource per line |
+| `input` | `Each nonblank line must be a JSON FHIR resource object (not a Bundle).` | Broken JSON, or a resource spread over several lines | Look at `line` and `file_index`; write one resource per line |
+| `input` | `Use a known R4 row resource (not a Bundle, Binary, Parameters, abstract or unknown type).` | The type does not exist in R4 or does not hold one record | Correct `resourceType`; separate the resources of the `Bundle` |
 | `input` | `Duplicate JSON object member names are not permitted.` | A key appears twice in the same object | Fix the program that writes the file |
 | `input` | `Invalid UTF-8 input.` | File in Latin-1 or another encoding | Convert it to UTF-8 |
 | `input` | `Raw NUL bytes are not permitted in NDJSON.` | Damaged file or UTF-16 | Export it again in UTF-8 |
 | `input` | `A temporary SQLite object shadows a managed or reserved name.` | There is a temporary table with the same name | Drop it or use another name |
 | `input` | `Supply one or more HTTP(S) base URLs for the same FHIR server.` | `server` without `http(s)://`, with a user or with `?` | Use `https://server.example/fhir` |
-| `input` | `The installed fhirviews cannot scope references. Install a version with server support.` | `server` with `fhirviews` 0.5.1 | Install the revision given in [Installation](#installation) |
+| `input` | `The installed fhirviews cannot scope references. Install a version with server support.` | `server` with `fhirviews` 0.5.1 or 0.6.0 | Install the revision given in [Installation](#installation) |
+| `schema` | `The view must name a known R4 row resource type.` | `resource` is missing from the view or is mistyped | Write, for example, `Patient` |
 | `schema` | `Declare a supported scalar FHIR primitive type for each named column.` | `type` is missing, the type is not simple, or there is `collection: true` | Declare a type from the [type table](#input-viewdefinition) |
 | `transaction` | `Could not begin a transaction; ensure the connection has no active transaction.` | You called `dbBegin()` before | End that transaction and repeat |
 | `transform` | `Input or strict ViewDefinition evaluation failed; load rolled back.` | A value does not fit its type, or a path gives several values | Look at `block`; review the data or use `forEach` |
@@ -908,30 +1183,35 @@ does not decide whether two records are the same person either.
 and different tables.
 
 **Does it validate FHIR?** No. It checks the shape of the JSON and the types
-that the view needs. It does not check that `resourceType` exists in R4 or that
-a date is real: `"birthDate":"hello"` is stored as text.
+that the view needs, and that `resourceType` exists in R4. It does not check that
+a date is real: `"birthDate":"hello"` is stored as text. The previews do reject
+that date.
 
 **Does it keep exact decimals?** Not always. `REAL` is a 64-bit binary number.
 The trailing zero of `1.10` is lost.
 
-**Does it work with DuckDB or PostgreSQL?** Not this revision. Only SQLite.
+**Does it work with DuckDB or PostgreSQL?** To store, no: only SQLite. To read,
+the [previews](#functions-added-in-020) accept other databases.
 
 **Can I read the database while it loads?** With the normal SQLite settings,
 an open read in another connection can prevent the load from being committed,
 and a write blocks it. In both cases the load is rolled back. Schedule loads
 when nothing else is using the database.
 
-**Where are `etl_preview_fhir()`, `etl_source_registry()` and others?** In
-experimental branches and in the 0.2.0 candidate, not here. They are described
-in [docs/EVIDENCE.md](docs/EVIDENCE.md).
+**Can I send the FHIR resources to a server?** No. The previews only show them.
+`etl_transaction_preview()` sends, and only to a test server on your computer.
 
 **Can I drop `_fhiretl_state`?** Better not. Without it, `fhiretl` treats your
 tables as not its own and refuses to replace them.
 
 ## Security and privacy
 
-- It connects to no network. It reads local files and writes to the database
-  you give it.
+- `etl_run()` connects to no network. It reads local files and writes to the
+  database you give it.
+- The previews read from the connection that you open. Use a read-only account.
+  No function asks for, stores or prints passwords.
+- With `include_bundle = TRUE` or `include_resources = TRUE`, the result
+  contains the data of each person.
 - The database contains the data **unencrypted and not pseudonymized**.
   Protect it as you protect the source files.
 - Hashes are not anonymity. Anyone with a candidate file can check whether it
@@ -945,7 +1225,7 @@ validity. Read [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Known limits
 
-- SQLite only, local files only and full replacement only.
+- `etl_run()` only loads local files into SQLite, and only by full replacement.
 - Each table is one transaction. There is no transaction for several tables.
 - Only the record of the last load is stored.
 - It does not follow changes, versions or deletions of resources on a server.
@@ -956,22 +1236,26 @@ validity. Read [SECURITY.md](SECURITY.md) to report a problem.
   `unchanged` is not instant.
 - The files must not change during the load. If they do, it is rolled back.
 - The 16 MiB limit is per line. It does not limit total memory.
-- With `fhirviews` 0.5.1, two servers with the same identifier are mixed
+- The previews keep everything in memory, do not save checkpoints and do not
+  validate clinical profiles.
+- With `fhirviews` 0.5.1 or 0.6.0, two servers with the same identifier are mixed
   without notice.
 
 ## Status, versions and evidence
 
 | What | Status |
 |---|---|
-| This revision | 0.0.0.9000, in development |
+| This revision | 0.2.0, in preparation |
 | CRAN | Not published |
 | Data used | Fictitious only |
 | This document | Examples run with R 4.5.2 on Linux |
 | Windows and macOS | The [check workflow](.github/workflows/R-CMD-check.yaml) includes them; see its result for your revision in [Actions](https://github.com/f-slg/fhiretl/actions) |
 
-The freezes, hashes, CI runs, database matrices and experimental branches are
-in **[docs/EVIDENCE.md](docs/EVIDENCE.md)**. That evidence belongs to other
-revisions and proves nothing about this one.
+This version joins the 0.2.0 proposal
+([`c646934`](https://github.com/f-slg/fhiretl/tree/c64693403fb1b0ef24b8477452f0848738b9a37e))
+with the later corrections. The tests with PostgreSQL, MySQL, MariaDB, MongoDB,
+ClickHouse and H2 were done on that proposal and have not been repeated here.
+They are in **[docs/EVIDENCE.md](docs/EVIDENCE.md)**.
 
 Changes are in [NEWS.md](NEWS.md) and plans in [ROADMAP.md](ROADMAP.md).
 
@@ -981,7 +1265,7 @@ From a copy of the repository, with `testthat` and `RSQLite` installed:
 
 ```sh
 R CMD build .
-R CMD check --no-manual fhiretl_0.0.0.9000.tar.gz
+R CMD check --no-manual fhiretl_0.2.0.tar.gz
 ```
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change. Use only
@@ -991,11 +1275,11 @@ invented data. FHIRPath or ViewDefinition problems belong in
 
 ## How to cite
 
-Always give the version and the commit, because several revisions share a
+Always give the version and the commit, because several commits share a
 number. The details are in [CITATION.cff](CITATION.cff):
 
 > Salas Guerrero, Ronald Fabricio. *fhiretl: Transactional FHIR Analytics
-> Pipelines*. Version 0.0.0.9000. https://github.com/f-slg/fhiretl
+> and Offline Construction Pipelines*. Version 0.2.0. https://github.com/f-slg/fhiretl
 
 ## License and trademarks
 

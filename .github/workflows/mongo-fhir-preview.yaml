@@ -1,0 +1,64 @@
+name: MongoDB and FHIR offline preview
+on:
+  push:
+    branches:
+      - feature/mongo-fhir-preview
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "0b63846e376386d972b1b949d51a46e2ad242637"
+      FHIRETL_MONGO_TEST: "1"
+      R_KEEP_PKG_SOURCE: "yes"
+    services:
+      mongo:
+        image: mongo:7.0.16
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact fhirviews candidate and local test dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
+                             "jsonlite", "RSQLite", "mongolite", "testthat"))
+          expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
+          remotes::install_github("f-slg/fhirviews", ref = expected,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got <- utils::packageDescription("fhirviews")$RemoteSha
+          stopifnot(identical(got, expected))
+          cat("Pinned fhirviews version:", as.character(packageVersion("fhirviews")),
+              "SHA:", got, "\n")
+          expected_build <- Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA")
+          remotes::install_github("f-slg/fhirbuild", ref = expected_build,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got_build <- utils::packageDescription("fhirbuild")$RemoteSha
+          stopifnot(identical(got_build, expected_build))
+          cat("Pinned fhirbuild version:", as.character(packageVersion("fhirbuild")),
+              "SHA:", got_build, "\n")
+      - name: R CMD check on candidate (no cache or artifact upload)
+        shell: Rscript {0}
+        run: rcmdcheck::rcmdcheck(args = "--no-manual", error_on = "warning")
+      - name: Install and verify disposable MongoDB preview
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/mongo-preview.R

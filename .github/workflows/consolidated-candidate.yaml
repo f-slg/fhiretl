@@ -1,0 +1,130 @@
+name: Consolidated fhiretl candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "aaf806d2fed32e33661aeb9c75aa7b5ccb1df7a3"
+      FHIRETL_MYSQL_TEST: "1"
+      FHIRETL_EXPECT_FHIRCORE_SHA: "05c2a73b8d82678a2fbaabf9ca66baee63d4e351"
+      FHIRETL_POSTGRES_TEST: "1"
+      FHIRETL_ADDITIONAL_DRIVER_TEST: "1"
+      FHIRETL_MARIADB_PORT: "3307"
+      FHIRETL_MONGO_TEST: "1"
+      FHIRETL_MOCK_DESTINATION: "1"
+      R_KEEP_PKG_SOURCE: "yes"
+    services:
+      mysql:
+        image: mysql:8.4.5@sha256:679e7e924f38a3cbb62a3d7df32924b83f7321a602d3f9f967c01b3df18495d6
+        env:
+          MYSQL_ROOT_PASSWORD: synthetic-root
+          MYSQL_DATABASE: fixture
+          MYSQL_USER: fixture
+          MYSQL_PASSWORD: synthetic-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+      postgres:
+        image: postgres:16.8
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      mariadb:
+        image: mariadb:11.4.5
+        env:
+          MARIADB_ROOT_PASSWORD: synthetic-root
+          MARIADB_DATABASE: fixture
+          MARIADB_USER: fixture
+          MARIADB_PASSWORD: synthetic-only
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      mongo:
+        image: mongo:7.0.16
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact fhirviews candidate and local test dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "rcmdcheck", "DBI", "digest",
+                             "jsonlite", "RSQLite", "mongolite", "httr2", "RMariaDB", "RPostgres", "duckdb", "xml2", "testthat"))
+          expected <- Sys.getenv("FHIRETL_EXPECT_FHIRVIEWS_SHA")
+          remotes::install_github("f-slg/fhirviews", ref = expected,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got <- utils::packageDescription("fhirviews")$RemoteSha
+          stopifnot(identical(got, expected))
+          cat("Pinned fhirviews version:", as.character(packageVersion("fhirviews")),
+              "SHA:", got, "\n")
+          expected_core <- Sys.getenv("FHIRETL_EXPECT_FHIRCORE_SHA")
+          remotes::install_github("f-slg/fhircore", ref = expected_core,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got_core <- utils::packageDescription("fhircore")$RemoteSha
+          stopifnot(identical(got_core, expected_core))
+          cat("Pinned fhircore version:", as.character(packageVersion("fhircore")),
+              "SHA:", got_core, "\n")
+          expected_build <- Sys.getenv("FHIRETL_EXPECT_FHIRBUILD_SHA")
+          remotes::install_github("f-slg/fhirbuild", ref = expected_build,
+                                  dependencies = NA, upgrade = "never",
+                                  build_vignettes = FALSE,
+                                  auth_token = Sys.getenv("GITHUB_PAT"))
+          got_build <- utils::packageDescription("fhirbuild")$RemoteSha
+          stopifnot(identical(got_build, expected_build))
+          cat("Pinned fhirbuild version:", as.character(packageVersion("fhirbuild")),
+              "SHA:", got_build, "\n")
+      - name: Full package check on exact candidate (no artifacts)
+        shell: Rscript {0}
+        run: rcmdcheck::rcmdcheck(args = "--no-manual", error_on = "warning")
+      - name: Install package and verify tested source configurations
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/postgres-preview.R
+          Rscript tests/integration/additional-drivers.R
+          Rscript tests/integration/mysql-preview.R
+          Rscript tests/integration/mongo-preview.R
+          Rscript tests/integration/mongo-budget.R
+      - name: Verify synthetic loopback destination gates
+        run: |
+          python3 tests/integration/mock-fhir.py &
+          mock_pid=$!
+          trap 'kill "$mock_pid" || true' EXIT
+          for i in $(seq 1 10); do
+            curl --fail --silent http://127.0.0.1:8765/stats >/dev/null && break
+            sleep 1
+          done
+          Rscript tests/integration/transaction-mock.R

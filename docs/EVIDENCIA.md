@@ -3,15 +3,14 @@
 [Volver al README](../README.es.md) · [English](EVIDENCE.md)
 
 > **Lee esto primero.** Esta página conserva íntegra la parte técnica del README tal como estaba el
-> 30 de diciembre de 2026. Describe otras revisiones: el candidato congelado 0.2.0 y varias ramas
-> experimentales. **No describe el código de esta rama**, que solo exporta `etl_run()` y
-> `etl_checkpoint()`. En concreto, esta rama:
+> 30 de diciembre de 2026. Describe otras revisiones: el candidato congelado 0.2.0 (`c646934`) y
+> varias ramas experimentales. La 0.2.0 de esta rama une ese candidato con correcciones posteriores,
+> así que las ejecuciones citadas aquí **no prueban este código**. Diferencias con el candidato:
 >
-> - no incluye `etl_preview_fhir()`, `etl_preview_structural()`, `etl_preview_mongo()`,
->   `etl_stream_dbi()`, `etl_source_registry()`, `etl_source_plan()` ni `etl_transaction_preview()`;
-> - no compara `resourceType` con la lista de 143 tipos R4; solo rechaza `Bundle` y nombres mal
->   formados;
-> - calcula la huella de las filas guardadas en su orden, no como multiconjunto.
+> - calcula la huella de las filas guardadas en su orden, no como multiconjunto;
+> - `etl_run()` tiene `server` y depende también de la zona horaria de la sesión;
+> - la ficha usa `input_policy` en lugar de `input_contract`;
+> - no incluye `etl_preview_file()`, que pertenece a la 0.2.0.9001.
 >
 > El código de esta página no se volvió a ejecutar al moverlo. Los enlaces a ejecuciones y archivos
 > pueden caducar.

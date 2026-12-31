@@ -553,3 +553,65 @@ test_that("checkpoint replacement cannot cascade into an audit table", {
     expect_identical(etl_checkpoint(con, "patients"), before)
   }
 })
+
+test_that("same-shape mutation is detected inside checkpoint replay", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  f <- fixture("patients.ndjson"); v <- fixture("patients-view.json")
+  a <- etl_run(f, v, con, "patients")
+  expect_match(a$manifest$content_sha256, "^[a-f0-9]{64}$")
+  DBI::dbExecute(con, "UPDATE patients SET gender = 'other' WHERE gender = 'female'")
+  expect_error(etl_run(f, v, con, "patients"), "content was changed")
+  expect_error(etl_run(f, v, con, "patients", replace = TRUE), "content was changed")
+  DBI::dbExecute(con, "UPDATE patients SET gender = 'female' WHERE gender = 'other'")
+  expect_identical(etl_run(f, v, con, "patients")$status, "unchanged")
+  # Rows are hashed in storage order, so reordering them is also a change.
+  DBI::dbExecute(con, "CREATE TEMP TABLE copy AS SELECT * FROM patients ORDER BY id DESC")
+  DBI::dbExecute(con, "DELETE FROM patients")
+  DBI::dbExecute(con, "INSERT INTO patients SELECT * FROM copy")
+  expect_error(etl_run(f, v, con, "patients"), "content was changed")
+})
+test_that("literal NDJSON and checkpoint paths fail closed", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  file <- local_test_file(one_patient)
+  invalid <- local_test_file(file)
+  on.exit(unlink(c(file, invalid)), add = TRUE)
+  v <- fixture("patients-view.json")
+  expect_error(etl_run(invalid, v, con, "patients"), "must be a JSON FHIR resource object")
+  writeLines("https://example.invalid/resource", invalid)
+  expect_error(etl_run(invalid, v, con, "patients"), "must be a JSON FHIR resource object")
+  etl_run(file, v, con, "patients")
+  DBI::dbExecute(con, "UPDATE _fhiretl_state SET manifest_json = ?", params = list(file))
+  expect_error(etl_checkpoint(con, "patients"), "literal JSON")
+})
+test_that("SQLite analytic decimal storage explicitly is not exact", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  v <- list(resourceType = "ViewDefinition", resource = "Observation", status = "active",
+            select = list(list(column = list(list(name = "value", path = "value.ofType(Quantity).value",
+                                                  type = "decimal")))))
+  p <- local_test_file('{"resourceType":"Observation","id":"demo","valueQuantity":{"value":9007199254740993.01}}')
+  on.exit(unlink(p), add = TRUE)
+  # Upstream view decimal and SQLite REAL are binary64; this analytics path
+  # cannot guarantee original lexical precision. Exact source construction
+  # is tested separately in the DBI preview.
+  a <- etl_run(p, v, con, "observations")
+  expect_identical(a$manifest$decimal_storage, "SQLite REAL (binary64; not exact)")
+  expect_identical(DBI::dbGetQuery(con, "SELECT typeof(value) AS kind FROM observations")$kind, "real")
+  expect_false(identical(DBI::dbGetQuery(con, "SELECT printf('%!.26g', value) AS txt FROM observations")$txt,
+                         "9007199254740993.01"))
+})
+
+test_that("R4 special, abstract and unknown resource types are not flattened in generic ETL", {
+  con <- test_connection()
+  on.exit(DBI::dbDisconnect(con))
+  file <- local_test_file(one_patient)
+  on.exit(unlink(file), add = TRUE)
+  v <- fixture("patients-view.json")
+  for (kind in c("Bundle", "Binary", "Parameters", "Resource", "DomainResource", "NotAFhirType")) {
+    writeLines(sprintf('{"resourceType":"%s","id":"demo"}', kind), file)
+    expect_error(etl_run(file, v, con, "patients"), "known R4 row resource")
+    expect_null(etl_checkpoint(con, "patients"))
+  }
+})

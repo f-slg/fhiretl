@@ -1,0 +1,80 @@
+name: ClickHouse official ODBC source integration
+on:
+  push:
+    branches: ['experiment/clickhouse-odbc-source']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      FHIRETL_EXPECT_FHIRVIEWS_SHA: "672ada20e29a878cd34ea05a5efcc4d6674c1f09"
+      FHIRETL_EXPECT_FHIRBUILD_SHA: "0b63846e376386d972b1b949d51a46e2ad242637"
+      FHIRETL_CLICKHOUSE_TEST: "1"
+      R_KEEP_PKG_SOURCE: "yes"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start disposable pinned ClickHouse server and prepare read-only role
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=clickhouse/clickhouse-server
+          # Full linux/amd64 manifest digest verified in the initial CI run
+          # for the official 26.8.76.5 release; no mutable tag at execution.
+          digest=sha256:29a2d71d76dd570e9639b29ff2bbc7320525a526147d7d256bc9d4436306d0fe
+          echo "ClickHouse linux/amd64 image: $repo@$digest"
+          docker pull "$repo@$digest"
+          docker run -d --name fhiretl-clickhouse --memory 3g --cpus 2 \
+            --ulimit nofile=262144:262144 -p 127.0.0.1:18123:8123 \
+            -e CLICKHOUSE_USER=fixture_admin -e CLICKHOUSE_PASSWORD=synthetic-admin-only \
+            -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 "$repo@$digest"
+          ready=0
+          for i in {1..60}; do
+            if docker exec fhiretl-clickhouse clickhouse-client --user fixture_admin --password synthetic-admin-only --query "SELECT 1" >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker exec -i fhiretl-clickhouse clickhouse-client --user fixture_admin --password synthetic-admin-only --multiquery < tests/integration/clickhouse-fixture.sql
+      - name: Install unixODBC plus exact official ClickHouse Unicode driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unixodbc unixodbc-dev unzip
+          cd "$RUNNER_TEMP"
+          archive=clickhouse-odbc-linux-Clang-UnixODBC-Release.zip
+          curl --fail --silent --show-error --location --retry 2 "https://github.com/ClickHouse/clickhouse-odbc/releases/download/v1.7.0/$archive" -o "$archive"
+          echo "7cbabbb06e8956d7de4223074d7ba7d84731383192a3507ea76db259df5fea82  $archive" | sha256sum -c -
+          unzip -q "$archive"
+          sha256sum -c clickhouse-odbc-1.7.0-Linux.tar.gz.sha256
+          mkdir -p ch_odbc
+          tar -xzf clickhouse-odbc-1.7.0-Linux.tar.gz -C ch_odbc --strip-components=1
+          driver="$RUNNER_TEMP/ch_odbc/lib/libclickhouseodbcw.so"
+          test -f "$driver"
+          echo "FHIRETL_CLICKHOUSE_DRIVER=$driver" >> "$GITHUB_ENV"
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - name: Install exact ecosystem candidate dependencies
+        env:
+          GITHUB_PAT: ${{ github.token }}
+        shell: Rscript {0}
+        run: |
+          install.packages(c("remotes", "DBI", "digest", "jsonlite", "RSQLite", "odbc", "testthat"))
+          for (pkg in c("fhirviews", "fhirbuild")) {
+            pin <- Sys.getenv(paste0("FHIRETL_EXPECT_", toupper(pkg), "_SHA"))
+            remotes::install_github(paste0("f-slg/", pkg), ref = pin,
+              dependencies = NA, upgrade = "never", build_vignettes = FALSE,
+              auth_token = Sys.getenv("GITHUB_PAT"))
+            stopifnot(identical(utils::packageDescription(pkg)$RemoteSha, pin))
+            cat(pkg, "version:", as.character(packageVersion(pkg)), "commit:", pin, "\n")
+          }
+      - name: Verify exact source lexical types and R4 preview
+        run: |
+          R CMD INSTALL .
+          Rscript tests/integration/clickhouse-preview.R
+      - name: Remove isolated fixture
+        if: always()
+        run: docker rm -f fhiretl-clickhouse || true
