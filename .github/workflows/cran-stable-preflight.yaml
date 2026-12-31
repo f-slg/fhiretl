@@ -15,7 +15,7 @@ jobs:
       CORE_SHA: a93e04227ff6086804ff158f37e9ba713858b098
       BUILD_SHA: 5daf912fe55df48e7f20b7c8cda103540d83495c
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-java@v4

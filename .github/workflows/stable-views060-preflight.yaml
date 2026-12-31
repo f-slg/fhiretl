@@ -13,22 +13,22 @@ jobs:
       _R_CHECK_CRAN_INCOMING_REMOTE_: 'false'
       _R_CHECK_FORCE_SUGGESTS_: 'true'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: f-slg/fhirviews
           ref: 364106e780db7719f5d8e84be09b21ceddd60be9
           path: qa-sources/fhirviews
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: f-slg/fhircore
           ref: af19c2e66c9910ada47d05b273dc464cea5b518f
           path: qa-sources/fhircore
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: f-slg/fhirbuild
           ref: 5daf912fe55df48e7f20b7c8cda103540d83495c

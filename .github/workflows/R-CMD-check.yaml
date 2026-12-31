@@ -27,7 +27,7 @@ jobs:
       CORE_SHA: ef5c053cd85974979f4eda112e11ed5d9e0f337e
       BUILD_SHA: 902bc126723794c2c3020da4d735c852ae715936
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: r-lib/actions/setup-r@v2
         with:
           r-version: ${{ matrix.r }}
