@@ -4,7 +4,44 @@
 
 [Español](README.es.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [MIT license](LICENSE.md) · [Six-project capability matrix](https://github.com/f-slg/fhiretl/blob/acf89d0b50701b246f55e9006196b5647bbcca2d/docs/SIX-PACKAGE-CAPABILITY-MATRIX.md)
 
-> **Status: proposed stable 0.2.0, prepared but not submitted.** The default branch retains the initial development implementation (0.0.0.9000); this README also describes separately pinned stable and experimental candidates. Installing an unpinned default branch does not install those later features. No CRAN publication, production deployment, clinical certification or HL7 endorsement is claimed.
+> **This development branch uses 0.0.0.9000.** It loads a complete
+> local NDJSON snapshot into SQLite. The historical **0.2.0** candidate
+> and the experimental adapters described below have separate source
+> commits. Check the revision before relying on a feature.
+
+## Try a local snapshot
+
+With DBI, RSQLite and fhirviews installed, this example loads three synthetic
+patients into an in-memory database. Repeating the same load leaves the
+rows and the checkpoint unchanged.
+
+```r
+library(fhiretl)
+local({
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  f <- system.file("extdata", "patients.ndjson", package = "fhiretl", mustWork = TRUE)
+  v <- system.file("extdata", "patients-view.json", package = "fhiretl", mustWork = TRUE)
+  first <- etl_run(f, v, con, "patients")
+  again <- etl_run(f, v, con, "patients")
+  checkpoint <- etl_checkpoint(con, "patients")
+  stopifnot(first$status == "committed", again$status == "unchanged",
+            checkpoint$rows == 3L, checkpoint$input_policy == "ndjson-v2",
+            identical(first$manifest$run_id, again$manifest$run_id))
+})
+```
+
+Before migrating an existing snapshot, review the source files, dependent
+tables and indexes. The new `ndjson-v2` input policy requires one explicit
+`replace = TRUE` for older checkpoints. A foreign key pointing to the table
+blocks replacement. A schema change that breaks a working SQL view rolls
+back. Rebuild any indexes and triggers you need after a successful swap.
+
+For reference keys, pass `server` to `etl_run()` with a server-aware
+version of fhirviews. Process each source separately. References to other
+servers produce missing keys and a warning. The checkpoint stores a hash
+of the scope and the installed JavaScript evaluator when present. See
+`?etl_run` for input limits and compatibility.
 
 ## Current evidence map (26 December 2026)
 
