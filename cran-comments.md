@@ -17,9 +17,19 @@ cover this source.
 
 ## Test environments
 
-- Local Linux, R release, `R CMD check --as-cran` with fhirviews 0.5.1, 0.6.0
-  and its development version.
-- Pending for this source: Windows, macOS, R-devel and R 4.1.
+- Local Linux, R release, `R CMD check --as-cran` with fhirviews 0.6.0 and with
+  its development version: 1 NOTE (New submission; suggested packages fhirbuild
+  and fhircore not on CRAN). `R CMD check --no-manual` with fhirviews 0.5.1: OK.
+- Local Linux, R-devel (2026-12-29 r91195), `R CMD check --as-cran --no-manual`
+  without network access, with fhirviews 0.6.0: Status OK. The CRAN incoming checks were disabled.
+- GitHub Actions run 53015713843, R release on Ubuntu, Windows and macOS, and
+  R 4.1 on Ubuntu: no errors or warnings; one job gave a NOTE because mongolite,
+  RJDBC and rJava were not installed.
+- Not covered: mongolite, RJDBC and rJava in any of these checks, and R-devel on
+  Windows and macOS.
+
+R-devel changes daily: repeat the checks on the final source package just before
+submission.
 
 ## Outstanding gates
 
