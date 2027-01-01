@@ -20,7 +20,7 @@ jobs:
       FHIRETL_ALL_R4_TEST: "1"
       _R_CHECK_CRAN_INCOMING_REMOTE_: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-java@v6
