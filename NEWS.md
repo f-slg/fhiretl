@@ -1,3 +1,12 @@
+# fhiretl 0.2.0.9001 (development)
+
+- Add `etl_preview_file()`: an offline R4 preview from one local CSV or Parquet
+  file, read through the optional DuckDB 2.0.1 driver with access to that file
+  only. Columns are projected explicitly; decimals and large integers keep
+  their exact text. The registry lists both routes as `verified_file_preview`.
+- CSV reading does not detect anything automatically. With detection, DuckDB
+  took rows starting with `#` as comments and dropped them without an error.
+
 # fhiretl 0.2.0 (proposed, unreleased)
 
 - Join the proposed 0.2.0 functions with the later corrections of

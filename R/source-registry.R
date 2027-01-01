@@ -38,6 +38,16 @@ etl_source_registry <- function() {
     driver_documentation = "https://www.h2database.com/html/main.html",
     evidence_url = "https://github.com/f-slg/fhiretl/actions/runs/51980553306", test_scope_or_next_gate = "Explicit h2-rjdbc only: embedded H2 memory, pinned DBI 1.4.0/RJDBC 0.2-10/rJava 1.0-18/Java 21.0.9+10; text binds and projections, bounds/replay. Generic dbi-bind and other JDBC engines unverified.",
     stringsAsFactors = FALSE))
+  files <- result$source %in% c("csv","parquet")
+  result$interface[files] <- "local_file_duckdb"
+  result$driver_route[files] <- "DuckDB 2.0.1; private bound single-file projection"
+  result$status[files] <- "verified_file_preview"
+  result$entrypoint[files] <- "etl_preview_file"
+  result$driver_documentation[files] <- "https://r.duckdb.org/reference/duckdb.html"
+  result$evidence_url[files] <- "https://github.com/f-slg/fhiretl/actions/runs/51994081254"
+  result$test_scope_or_next_gate[result$source=="csv"] <- "Synthetic CSV Patient preview, strict unique header, text casts, explicit UTC, physical/row/byte bounds and replay; no remote paths."
+  result$test_scope_or_next_gate[result$source=="parquet"] <- "Synthetic flat Parquet Observation preview, exact BIGINT/DECIMAL/UTC timestamp, schema refusal, physical/row/byte bounds and replay; no remote paths."
+  result$file_preview_verified <- result$status == "verified_file_preview"
   result$db_preview_verified <- result$status == "verified_db_preview"
   result$file_analytics_verified <- result$status == "verified_file_analytics"
   # No warehouse publication, clinical validation, or live connection inferred.
@@ -65,7 +75,7 @@ etl_source_plan <- function(source, connection = NULL, require_verified = FALSE)
   row <- reg[reg$source == source, , drop = FALSE]
   if (nrow(row) != 1L)
     stop("Unknown source ID; inspect etl_source_registry().", call. = FALSE)
-  evidence <- row$db_preview_verified || row$file_analytics_verified
+  evidence <- row$db_preview_verified || row$file_analytics_verified || row$file_preview_verified
   if (require_verified && !evidence)
     stop("Source is planned; no synthetic integration evidence yet.", call. = FALSE)
   checked <- FALSE

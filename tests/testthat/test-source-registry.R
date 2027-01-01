@@ -7,11 +7,14 @@ test_that("source registry states are explicit and exact", {
   expect_setequal(r$source[r$db_preview_verified],
                   c("sqlite", "postgresql", "mariadb", "mysql", "duckdb", "mongodb", "clickhouse", "h2"))
   expect_identical(r$source[r$file_analytics_verified], "ndjson")
+  expect_setequal(r$source[r$file_preview_verified],c("csv","parquet"))
+  expect_true(all(r$entrypoint[r$file_preview_verified]=="etl_preview_file"))
+  expect_false(any(r$db_preview_verified[r$file_preview_verified]))
   expect_identical(r$evidence_url[r$source == "clickhouse"], "https://github.com/f-slg/fhiretl/actions/runs/51978418791")
   expect_identical(r$status[r$source == "h2"], "verified_db_preview")
   expect_match(r$entrypoint[r$source == "h2"], "strategy=h2-rjdbc", fixed = TRUE)
   expect_identical(r$source[r$db_destination_verified], "sqlite")
-  expect_equal(sum(r$status == "planned"), 23L)
+  expect_equal(sum(r$status == "planned"), 21L)
   expect_true(all(r$entrypoint[r$status == "planned"] == "none"))
   expect_true(all(r$evidence_url[r$status == "planned"] == ""))
   expect_true(all(grepl("^https://github.com/f-slg/fhiretl/actions/runs/[0-9]+$",

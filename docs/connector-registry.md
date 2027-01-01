@@ -1,6 +1,6 @@
 # Source connector roadmap and evidence matrix
 
-The registry adds **planning, not new source execution**. Evidence comes from exact successful synthetic tests on linked commits/configurations, not all versions of each engine or the entire current dependency stack. 28 database engine routes and four file-source types; eight engines have synthetic DB-preview evidence, one file route has local FHIR analytics evidence, 23 routes remain planned.
+The registry adds **planning, not new source execution**. Evidence comes from exact successful synthetic tests on linked commits/configurations, not all versions of each engine or the entire current dependency stack. 28 database engine routes and four file-source types; eight engines have synthetic DB-preview evidence, one file route has local FHIR analytics evidence, two file routes (CSV and Parquet) have preview evidence, 21 routes remain planned.
 
 ## Evidence by route
 
@@ -34,8 +34,8 @@ The registry adds **planning, not new source execution**. Evidence comes from ex
 | Elasticsearch | search / search_http | [httr2 (candidate search API adapter)](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html) | Planned | Point-in-time plus stable search_after, bounds, typed values, missing/null and PIT closure. |
 | OpenSearch | search / search_http | [httr2 (candidate search API adapter)](https://docs.opensearch.org/latest/search-plugins/searching-data/point-in-time/) | Planned | Separate engine; PIT lifecycle, stable tie-break, consistent pagination and retry/expiry tests. |
 | Arrow IPC / Feather | file / file_arrow | [arrow](https://arrow.apache.org/docs/r/) | Planned | File source, not database. Validate schema, bounded record batches, integer/decimal precision and immutable content fingerprint. |
-| Parquet | file / file_arrow | [arrow / DuckDB](https://arrow.apache.org/docs/dev/r/articles/dataset.html) | Planned | File source, not database. Fix projection/schema/partitions, decimal/date typed values and content hashes. |
-| CSV | file / file_csv | [arrow / explicit R parser](https://arrow.apache.org/docs/dev/r/articles/dataset.html) | Planned | File source, not database. Explicit UTF-8/schema/delimiter, no automatic floating coercion, malformed row quarantine. |
+| Parquet | file / local_file_duckdb | [DuckDB 2.0.1](https://r.duckdb.org/reference/duckdb.html) | [verified_file_preview](https://github.com/f-slg/fhiretl/actions/runs/51994081254) | `etl_preview_file()`: one local flat file, exact BIGINT/DECIMAL text, UTC timestamps, size/row/byte bounds and replay. |
+| CSV | file / local_file_duckdb | [DuckDB 2.0.1](https://r.duckdb.org/reference/duckdb.html) | [verified_file_preview](https://github.com/f-slg/fhiretl/actions/runs/51994081254) | `etl_preview_file()`: one local UTF-8 file, strict header, exact text, explicit UTC, size/row/byte bounds and replay. |
 | FHIR R4 NDJSON / gzip | file / file_ndjson | [base R; jsonlite](https://hl7.org/fhir/R4/nd-json.html) | [verified_file_analytics](https://github.com/f-slg/fhiretl/actions/runs/51964897270) | Local FHIR R4 analytics to SQLite; not tabular-to-FHIR or database-source preview. |
 | H2 | embedded_analytics / dbi_jdbc | [RJDBC 0.2-10; H2 2.5.252](https://www.h2database.com/html/main.html) | [verified_db_preview](https://github.com/f-slg/fhiretl/actions/runs/51980553306) | Only explicit strategy=h2-rjdbc for embedded H2 memory; exact DBI/rJava/Java versions, text binds/projections, bounds and replay. Generic DBI bind path and other JDBC engines not verified. |
 
