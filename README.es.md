@@ -7,8 +7,8 @@
 > **Versión 0.2.0, en preparación. No está en CRAN.** Probada solo con
 > datos ficticios. No la uses con datos reales de pacientes ni en producción
 > clínica. Este documento describe el código de esta misma revisión, que
-> exporta nueve funciones. Las dos principales son `etl_run()` y
-> `etl_checkpoint()`; las otras siete son
+> exporta diez funciones. Las dos principales son `etl_run()` y
+> `etl_checkpoint()`; las otras ocho son
 > [vistas previas experimentales](#funciones-añadidas-en-la-020).
 
 ## Índice
@@ -637,7 +637,7 @@ DBI::dbDisconnect(con)
 | [`etl_run()`](#etl_run) | Carga NDJSON en una tabla SQLite | Sí, en la base que le das |
 | [`etl_checkpoint()`](#etl_checkpoint) | Lee la ficha de una tabla gestionada | No |
 
-Las otras siete están en [Funciones añadidas en la 0.2.0](#funciones-añadidas-en-la-020).
+Las otras ocho están en [Funciones añadidas en la 0.2.0](#funciones-añadidas-en-la-020).
 
 ### `etl_run()`
 
@@ -726,7 +726,7 @@ DBI::dbDisconnect(con)
 
 ### Funciones añadidas en la 0.2.0
 
-Estas siete van en sentido contrario: leen una tabla de una base de datos y
+Estas ocho van en sentido contrario: leen una tabla de una base de datos y
 muestran los recursos FHIR que saldrían de ella. **Son vistas previas**: no
 guardan nada ni envían nada a un servidor real.
 
@@ -735,6 +735,7 @@ guardan nada ni envían nada a un servidor real.
 | [`etl_stream_dbi()`](#etl_stream_dbi) | Lee un `SELECT` por bloques | El controlador DBI de tu base |
 | [`etl_preview_fhir()`](#etl_preview_fhir) | Construye recursos R4 desde un `SELECT` | `fhirbuild` |
 | [`etl_preview_mongo()`](#etl_preview_mongo) | Lo mismo, desde una colección de MongoDB | `fhirbuild`, `mongolite` |
+| [`etl_preview_file()`](#etl_preview_file) (en desarrollo) | Lo mismo, desde un archivo local CSV o Parquet | `fhirbuild`, `duckdb` 2.0.1 |
 | [`etl_preview_structural()`](#etl_preview_structural) | `Patient` u `Observation` en DSTU2, STU3, R4B, R5 o R6 | `fhirbuild`, `fhircore` y el modelo oficial |
 | [`etl_transaction_preview()`](#etl_transaction_preview) | Revisa un `Bundle` de transacción antes de enviarlo | `httr2`, solo con `execute = TRUE` |
 | [`etl_source_registry()`](#etl_source_registry-y-etl_source_plan) | Lista 32 orígenes y qué se ha probado de cada uno | — |
@@ -882,6 +883,38 @@ etl_preview_mongo(personas,
   mapping = mapa, query = "{}", dry_run = FALSE)
 ```
 
+#### `etl_preview_file()`
+
+En desarrollo (0.2.0.9001); no está en la 0.2.0. Construye recursos R4 desde un
+archivo local CSV o Parquet. Necesita `fhirbuild` y exactamente `duckdb` 2.0.1.
+
+```r
+archivo <- tempfile(fileext = ".csv")
+writeLines(c("code,sex,seen", "demo-p1,female,2026-01-02T00:00:00Z",
+             "demo-p2,male,2026-01-03T00:00:00Z"), archivo)
+mapa <- fhirbuild::build_mapping("Patient", fields = c(id = "id", gender = "gender"))
+columnas <- c(id = "code", gender = "sex")   # salida = columna del archivo
+
+etl_preview_file(archivo, mapa, columnas)$status
+#> [1] "dry-run"
+primera <- etl_preview_file(archivo, mapa, columnas, dry_run = FALSE)
+primera$manifest$resources
+#> [1] 2
+etl_preview_file(archivo, mapa, columnas, dry_run = FALSE,
+                 previous = primera$manifest)$reconciliation
+#> [1] "identical"
+```
+
+- Usted indica las columnas que se usan. Un valor vacío en una de ellas detiene
+  la vista previa.
+- Los decimales y los enteros grandes conservan su texto exacto. Indique las
+  fechas y horas UTC en `utc_columns`; en Parquet se rechazan las que no tienen
+  zona horaria.
+- CSV: comas, UTF-8 y una cabecera sencilla sin comillas. Parquet: sin columnas
+  anidadas ni de coma flotante, aunque no las use.
+- DuckDB solo puede abrir ese archivo: ni otros archivos, ni red, ni extensiones.
+- Como máximo 64 MiB (16 por defecto) y 100.000 filas (10.000 por defecto).
+
 #### `etl_preview_structural()`
 
 Construye `Patient` u `Observation`, con pocos campos, en versiones distintas
@@ -965,7 +998,9 @@ origenes <- etl_source_registry()
 table(origenes$status)
 #>
 #>                 planned     verified_db_preview verified_file_analytics
-#>                      23                       8                       1
+#>                      21                       8                       1
+#>   verified_file_preview
+#>                       2
 origenes$source[origenes$db_preview_verified]
 #> [1] "sqlite"     "postgresql" "mariadb"    "mysql"      "duckdb"
 #> [6] "clickhouse" "mongodb"    "h2"
