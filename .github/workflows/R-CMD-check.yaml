@@ -1,3 +1,5 @@
+# Linux is checked on the maintainer's computer with tools/check-linux.sh
+# (current R and R 4.1). GitHub runs Windows and macOS only.
 name: R-CMD-check
 on:
   push:
@@ -15,8 +17,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, r: 'release'}
-          - {os: ubuntu-latest, r: '4.1'}
           - {os: macos-latest, r: 'release'}
           - {os: windows-latest, r: 'release'}
     runs-on: ${{ matrix.os }}
@@ -32,11 +32,6 @@ jobs:
         with:
           r-version: ${{ matrix.r }}
           use-public-rspm: true
-      - name: Install system libraries to compile sources with R 4.1
-        if: matrix.os == 'ubuntu-latest' && matrix.r == '4.1'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev libnode-dev
       - name: Fetch the unpublished companions at exact commits
         shell: bash
         run: |
@@ -56,13 +51,10 @@ jobs:
           needed <- c("rcmdcheck", "testthat", "DBI", "digest", "fhirviews", "jsonlite",
                       "httr2", "RSQLite", "xml2")
           install.packages(needed)
-          # The CSV and Parquet tests need duckdb 2.0.1 and skip without it. It
-          # takes too long to compile with R 4.1.
-          if (getRversion() >= "4.2") {
-            install.packages("duckdb")
-            if (packageVersion("duckdb") != "2.0.1")
-              cat("::warning::duckdb is not 2.0.1: the CSV and Parquet tests are skipped\n")
-          }
+          # The CSV and Parquet tests need duckdb 2.0.1 and skip without it.
+          install.packages("duckdb")
+          if (packageVersion("duckdb") != "2.0.1")
+            cat("::warning::duckdb is not 2.0.1: the CSV and Parquet tests are skipped\n")
           for (p in c("fhircore", "fhirbuild"))
             install.packages(file.path(Sys.getenv("RUNNER_TEMP"), p), repos = NULL, type = "source")
           needed <- c(needed, "fhircore", "fhirbuild")
