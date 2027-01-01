@@ -39,6 +39,10 @@ engine count. See [DuckDB security](https://duckdb.org/docs/stable/operations_ma
 - The two integration scripts are now `tests/testthat/test-file-preview.R`. They
   run in the ordinary check where duckdb 2.0.1 is installed.
 
+Commit `b9c6e30`, [CI 53169804460](https://github.com/f-slg/fhiretl/actions/runs/53169804460):
+R-CMD-check without errors, warnings or notes on Windows, macOS and Linux with
+duckdb 2.0.1. R 4.1 also passes, without duckdb and without these tests.
+
 ## Earlier evidence (draft #22, before those changes)
 
 Exact verified runtime dd422a3d47d992d26ce29c87cd0d65b78bb2b417 [CI 51993576967](https://github.com/f-slg/fhiretl/actions/runs/51993576967): 2 Patient CSV + 2 Observation Parquet, exact integer/decimal/UTC text, replay, unchanged file hashes. 15 negative source/schema/limit cases refused; 75 existing SQLite and 62 strict NDJSON assertions all passed. The registry now counts these as two file-preview routes, not additional database engines. Subsequent gate adds source-changed replay, duplicate identity and raw-byte CSV regressions.

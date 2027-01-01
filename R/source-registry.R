@@ -44,7 +44,7 @@ etl_source_registry <- function() {
   result$status[files] <- "verified_file_preview"
   result$entrypoint[files] <- "etl_preview_file"
   result$driver_documentation[files] <- "https://r.duckdb.org/reference/duckdb.html"
-  result$evidence_url[files] <- "https://github.com/f-slg/fhiretl/actions/runs/51994081254"
+  result$evidence_url[files] <- "https://github.com/f-slg/fhiretl/actions/runs/53169804460"
   result$test_scope_or_next_gate[result$source=="csv"] <- "Synthetic CSV Patient preview, strict unique header, text casts, explicit UTC, physical/row/byte bounds and replay; no remote paths."
   result$test_scope_or_next_gate[result$source=="parquet"] <- "Synthetic flat Parquet Observation preview, exact BIGINT/DECIMAL/UTC timestamp, schema refusal, physical/row/byte bounds and replay; no remote paths."
   result$file_preview_verified <- result$status == "verified_file_preview"
